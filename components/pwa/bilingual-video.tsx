@@ -107,7 +107,7 @@ export default function BilingualVideo({ en, fr, title, autoload = false }: { en
           <iframe key={src} ref={frameRef} src={src} onLoad={listen} className="w-full h-full" allowFullScreen
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" title={title} />
         ) : (
-          <button onClick={() => setOn(true)} className="w-full h-full flex flex-col items-center justify-center gap-3 text-white bg-gradient-to-br from-slate-900 to-slate-800">
+          <button data-commande="lancer-video" onClick={() => setOn(true)} className="w-full h-full flex flex-col items-center justify-center gap-3 text-white bg-gradient-to-br from-slate-900 to-slate-800">
             <span className="w-16 h-16 rounded-full bg-primary flex items-center justify-center shadow-lg"><Play className="w-7 h-7 ml-1" /></span>
             <span className="text-sm font-bold">Lancer la vidéo {lang === 'fr' && fr ? 'en français' : 'en anglais'}</span>
             <span className="text-xs text-white/60">{local ? 'Enregistrée sur cet ordinateur — sans Internet' : 'Consomme des données — préférez le Wi-Fi'}</span>

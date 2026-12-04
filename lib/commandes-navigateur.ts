@@ -1,0 +1,150 @@
+// Exécution des commandes vocales de Socrate, dans le navigateur de l'élève.
+// Chaque action est écrite ici, en clair : ouvrir une page du cours, lancer ou mettre en pause la vidéo,
+// lire la page, dire la progression, répéter. Rien ne supprime, ne modifie ni n'affiche de donnée secrète.
+import { CS50_MODULES, numeroModule } from '@/config/course-modules';
+import type { Commande } from '@/lib/commandes-vocales';
+
+export type ResultatCommande = {
+  /** À faire une fois la phrase de Socrate dite (changer de page, lancer la vidéo). */
+  apres?: () => void;
+  /** La conversation s'arrête (vidéo lancée, « tais-toi ») : Socrate n'écoute plus. */
+  finir?: boolean;
+};
+
+type Outils = {
+  /** Socrate dit cette phrase (elle s'ajoute à la file des phrases à dire). */
+  dire: (texte: string) => void;
+  /** Rejoue la dernière réponse ; faux s'il n'y en a pas. */
+  rejouer: () => boolean;
+};
+
+const IA = 'ia-essentiels';
+/** Formation de la page ouverte : « L'essentiel de l'IA » ou, partout ailleurs, CS50x. */
+const coursCourant = () => (window.location.pathname.startsWith(`/formations/${IA}`) ? IA : window.location.pathname.startsWith('/formations/') && !/^\/formations\/?$/.test(window.location.pathname) ? 'autre' : 'cs50x');
+const semaineParlee = (n: string) => (n === 'bonus' ? 'bonus' : n.replace('½', ' et demie'));
+const aller = (adresse: string) => () => window.location.assign(adresse);
+
+/** La vidéo de la page : lecteur enregistré sur l'ordinateur, lecteur YouTube, ou bouton « Lancer la vidéo ». */
+function video(): { lancer: () => void; pause: () => void } | null {
+  const v = document.querySelector('video');
+  if (v) return { lancer: () => { v.play().catch(() => {}); }, pause: () => v.pause() };
+  const f = document.querySelector<HTMLIFrameElement>('iframe[src*="youtube"]');
+  const ordre = (func: string) => () => { try { f?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*'); } catch {} };
+  if (f) return { lancer: ordre('playVideo'), pause: ordre('pauseVideo') };
+  const bouton = document.querySelector<HTMLButtonElement>('[data-commande="lancer-video"]');
+  if (bouton) return { lancer: () => bouton.click(), pause: () => {} };
+  return null;
+}
+
+const BLOCS = 'h1,h2,h3,h4,p,li,blockquote,figcaption,dt,dd,td,th';
+
+/** Texte visible de la page, dans l'ordre (sans menus, boutons, code, ni la conversation avec Socrate). */
+export function texteDeLaPage(racine: ParentNode = document.querySelector('main') ?? document.body): string {
+  const morceaux: string[] = [];
+  racine.querySelectorAll<HTMLElement>(BLOCS).forEach((b) => {
+    if (b.closest('[data-pas-lu],nav,header,footer,button,pre,select,[aria-hidden="true"]')) return;
+    if (b.querySelector(BLOCS)) return; // le bloc intérieur sera lu à son tour
+    if (!b.getClientRects().length) return; // caché (onglet fermé, menu replié)
+    const t = (b.innerText || b.textContent || '').replace(/\s+/g, ' ').trim();
+    if (t) morceaux.push(/[.!?…:]$/.test(t) ? t : `${t}.`);
+  });
+  return morceaux.join(' ');
+}
+
+const LECTURE_MAX = 5000; // ~5 minutes de lecture ; l'élève peut interrompre à tout moment
+
+/** Découpe un long texte en morceaux d'environ 280 caractères, coupés entre deux phrases. */
+export function enMorceaux(texte: string, taille = 280): string[] {
+  const phrases = texte.match(/[^.!?…]+[.!?…]+|\S[^.!?…]*$/g) ?? [];
+  const out: string[] = [];
+  let cur = '';
+  for (const p of phrases.map((x) => x.trim()).filter(Boolean)) {
+    if (cur && cur.length + p.length + 1 > taille) { out.push(cur); cur = ''; }
+    cur = cur ? `${cur} ${p}` : p;
+    while (cur.length > taille * 2) { out.push(cur.slice(0, taille)); cur = cur.slice(taille); }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+async function progression(): Promise<{ phrase: string; adresse?: string } | null> {
+  try {
+    const r = await fetch(`/api/tutor/progression?cours=${coursCourant() === IA ? IA : 'cs50x'}`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return { phrase: String(d?.erreur ?? 'Je ne trouve pas ta progression pour le moment.') };
+    return { phrase: String(d?.phrase ?? ''), adresse: typeof d?.adresse === 'string' && /^\/(?![/\\])/.test(d.adresse) ? d.adresse : undefined };
+  } catch {
+    return null;
+  }
+}
+
+export async function executerCommande(c: Commande, { dire, rejouer }: Outils): Promise<ResultatCommande> {
+  switch (c.action) {
+    case 'silence':
+      return { finir: true };
+
+    case 'repeter':
+      if (!rejouer()) dire("Je n'ai encore rien dit. Pose-moi ta question.");
+      return {};
+
+    case 'ouvrir_semaine': {
+      const cours = coursCourant();
+      if (cours === 'autre') { dire('Je ne sais pas encore ouvrir les semaines de cette formation par la voix. Utilise le menu.'); return {}; }
+      if (cours === IA) {
+        const n = Number(c.semaine);
+        if (!Number.isInteger(n) || n < 1 || n > 12) { dire("Cette semaine n'existe pas dans L'essentiel de l'IA."); return {}; }
+        dire(`J'ouvre la semaine ${n}.`);
+        return { apres: aller(`/formations/${IA}/semaine/${n}`) };
+      }
+      const m = CS50_MODULES.find((x) => (c.semaine === 'bonus' ? x.bonus : numeroModule(x) === c.semaine));
+      if (!m) { dire("Cette semaine n'existe pas dans CS50. Les semaines vont de 0 à 10, avec la semaine 7 et demie et le bonus."); return {}; }
+      dire(`J'ouvre ${c.semaine === 'bonus' ? 'le bonus' : `la semaine ${semaineParlee(c.semaine)}`} : ${m.title.replace(/^(Semaine [^:]+|Bonus)\s*:\s*/, '')}.`);
+      return { apres: aller(`/courses/cs50x/lessons/${m.id}`) };
+    }
+
+    case 'salle_etude': {
+      if (coursCourant() !== 'cs50x') { dire("La Salle d'étude accompagne le cours CS50. Pour cette formation, utilise la Salle de cours."); return {}; }
+      const lecon = /^\/courses\/cs50x\/lessons\/(\d+)/.exec(window.location.pathname)?.[1];
+      dire("J'ouvre la Salle d'étude.");
+      return { apres: aller(lecon ? `/salle-etude?semaine=${lecon}` : '/salle-etude') };
+    }
+
+    case 'lancer_video': {
+      const v = video();
+      if (!v) { dire("Il n'y a pas de vidéo sur cette page. Dis « ouvre la semaine » suivi de son numéro."); return {}; }
+      dire('Je lance la vidéo.');
+      return { apres: v.lancer, finir: true };
+    }
+
+    case 'pause_video': {
+      const v = video();
+      if (!v) { dire("Il n'y a pas de vidéo sur cette page."); return {}; }
+      v.pause();
+      dire('Vidéo en pause.');
+      return {};
+    }
+
+    case 'ou_j_en_suis': {
+      const p = await progression();
+      dire(p?.phrase || 'Je ne trouve pas ta progression pour le moment.');
+      return {};
+    }
+
+    case 'reprendre': {
+      const p = await progression();
+      if (!p?.adresse) { dire(p?.phrase || 'Je ne trouve pas ta progression pour le moment.'); return {}; }
+      if (p.adresse === window.location.pathname) { dire(`Tu y es déjà. ${p.phrase}`); return {}; }
+      dire(`On reprend. ${p.phrase}`);
+      return { apres: aller(p.adresse) };
+    }
+
+    case 'lire_page': {
+      const texte = texteDeLaPage();
+      if (!texte) { dire('Je ne trouve pas de texte à lire sur cette page.'); return {}; }
+      const morceaux = enMorceaux(texte.slice(0, LECTURE_MAX));
+      morceaux.forEach(dire);
+      if (texte.length > LECTURE_MAX) dire("J'ai lu le début de la page. La suite est à l'écran.");
+      return {};
+    }
+  }
+}

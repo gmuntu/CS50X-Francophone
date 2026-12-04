@@ -113,7 +113,7 @@ export default function VoiceTutor({ moduleId, onActive, context: given, systemP
   if (mode !== 'en-ligne' || liveEchoue) return <SocrateLocal mode={liveEchoue ? 'local' : mode} context={context} moduleId={moduleId} onActive={onActive} bureau={!systemPrompt} liveEchoue={liveEchoue} />;
 
   return (
-    <div className="flex flex-col gap-2 p-4 rounded-2xl border border-border/80 bg-card">
+    <div data-pas-lu className="flex flex-col gap-2 p-4 rounded-2xl border border-border/80 bg-card">
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -180,7 +180,7 @@ function SocrateLocal({ mode, context, moduleId, onActive, bureau, liveEchoue }:
 
   if (mode === 'pause') {
     return (
-      <div className="flex flex-col gap-2 p-4 rounded-2xl border border-rose-200 bg-rose-50">
+      <div data-pas-lu className="flex flex-col gap-2 p-4 rounded-2xl border border-rose-200 bg-rose-50">
         <p className="text-sm font-bold text-rose-800">✈ Pas d&apos;Internet : Socrate est en pause sur cet appareil.</p>
         <p className="text-xs text-rose-700">Tu peux revoir la vidéo enregistrée. Socrate reviendra dès que tu seras connecté.</p>
       </div>
@@ -192,7 +192,7 @@ function SocrateLocal({ mode, context, moduleId, onActive, bureau, liveEchoue }:
     : { idle: 'Poser ma question à voix haute', listening: 'Je t\'écoute… (appuie pour envoyer)', thinking: 'Le tuteur réfléchit…', speaking: 'Le tuteur répond…' }[etat];
   const couleur = etat === 'listening' ? 'bg-rose-600 animate-pulse' : etat === 'speaking' ? 'bg-[#7c3aed]' : etat === 'thinking' ? 'bg-slate-400' : 'bg-primary hover:bg-primary/90';
   return (
-    <div className="flex flex-col gap-2 p-4 rounded-2xl border border-amber-200 bg-card">
+    <div data-pas-lu className="flex flex-col gap-2 p-4 rounded-2xl border border-amber-200 bg-card">
       <div className="flex items-center gap-2">
         <span className="self-start text-[10px] font-bold text-amber-700 bg-amber-500/15 px-2 py-0.5 rounded-full">✈ Socrate local · sans Internet</span>
         {ORDINATEUR_LOCAL && <BadgeMoteur className="ml-auto" />}
@@ -213,9 +213,14 @@ function SocrateLocal({ mode, context, moduleId, onActive, bureau, liveEchoue }:
       {reponse && <p className="text-sm bg-muted/40 rounded-xl p-3"><span className="font-bold">Socrate :</span> {reponse}</p>}
       <p className="text-xs text-muted-foreground">
         {suivi
-          ? 'Conversation vocale sur cet ordinateur. Parlez naturellement : Socrate répond quand vous vous taisez, puis vous écoute à nouveau. Appuyez sur le bouton pour envoyer tout de suite ou pour l’interrompre.'
-          : <>Pas d&apos;Internet : Socrate t&apos;aide grâce à cet ordinateur. Appuie pour parler, appuie encore quand tu as fini.</>}
+          ? 'Conversation vocale sur cet ordinateur. Parlez naturellement : Socrate répond quand vous vous taisez, puis vous écoute à nouveau. Parlez pendant qu’il répond pour l’interrompre.'
+          : <>Pas d&apos;Internet : Socrate t&apos;aide grâce à cet ordinateur. Appuie pour parler, appuie encore quand tu as fini. Parle pendant qu&apos;il répond pour l&apos;interrompre.</>}
       </p>
+      {ORDINATEUR_LOCAL && (
+        <p className="text-xs text-muted-foreground">
+          Tu peux aussi lui dire : « ouvre la semaine 3 », « Salle d&apos;étude », « lance la vidéo », « reprends », « où j&apos;en suis ? », « lis-moi cette page », « répète ».
+        </p>
+      )}
     </div>
   );
 }

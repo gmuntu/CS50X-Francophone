@@ -1,4 +1,6 @@
 import { envoyerTuteur, lireMode, messageErreurTuteur } from '@/lib/choix-moteur';
+import { reconnaitreCommande } from '@/lib/commandes-vocales';
+import { executerCommande, type ResultatCommande } from '@/lib/commandes-navigateur';
 
 // Socrate hors ligne : dialogue avec le petit serveur installé sur les ordinateurs SavoirIA
 // (savoiria-voix.sh). Whisper (oreilles) -> Gemma (cerveau) -> Piper (voix), sans Internet.
@@ -79,6 +81,12 @@ async function voixDe(texte: string): Promise<string> {
  * on passe par ses routes (micro -> /api/stt, réponse -> /api/tutor, voix -> /api/speech).
  * Marche aussi depuis un autre appareil relié au poste par le Wi-Fi.
  */
+/** Fin d'un tour de parole : une commande vocale (« ouvre la semaine 3 ») peut demander une action après la voix. */
+export type ResultatTour = ResultatCommande & { commande?: boolean };
+
+// Dernière réponse de Socrate (texte et voix), pour la commande « répète » : rejouée sans rien recalculer.
+let derniereReponse: { texte: string; audio: string }[] = [];
+
 export async function demanderSocrateSite(
   corps: {
     audio: string; contexte?: string; moduleId?: number;
@@ -91,7 +99,7 @@ export async function demanderSocrateSite(
   },
   surQuestion: (texte: string) => void,
   surPhrase: (texte: string, audioB64: string) => void,
-): Promise<void> {
+): Promise<ResultatTour | void> {
   const stt = await fetch('/api/stt', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -102,6 +110,36 @@ export async function demanderSocrateSite(
   if (!stt.ok) throw new Error('Reconnaissance vocale indisponible');
   surQuestion(question);
   if (!question) { surPhrase("Je n'ai pas bien entendu. Réessaie en parlant un peu plus près du micro.", ''); return; }
+
+  // Chaque phrase complète est dite dès qu'elle est prête, dans l'ordre. La voix travaille à côté :
+  // on continue de lire la réponse de Gemma sans l'attendre (sinon les deux se freinent).
+  const dites: { texte: string; audio: string }[] = [];
+  let suite = Promise.resolve();
+  const direPhrase = async (phrase: string) => {
+    const texte = phrase.replace(/[*_#`>]/g, '').trim();
+    if (!texte || corps.signal?.aborted) return;
+    const audio = await voixDe(texte);
+    dites.push({ texte, audio });
+    surPhrase(texte, audio);
+  };
+  const dire = (phrase: string) => { suite = suite.then(() => direPhrase(phrase)); };
+
+  // Commandes vocales (« ouvre la semaine 3 », « lis-moi cette page », « répète »…) : liste fermée,
+  // exécutée par le site. Toute autre phrase est une question pour Socrate.
+  const commande = reconnaitreCommande(question);
+  if (commande) {
+    const resultat = await executerCommande(commande, {
+      dire,
+      rejouer: () => {
+        if (!derniereReponse.length) return false;
+        for (const p of derniereReponse) surPhrase(p.texte, p.audio);
+        return true;
+      },
+    });
+    await suite;
+    if (commande.action !== 'repeter' && dites.length) derniereReponse = dites;
+    return { ...resultat, commande: true };
+  }
 
   // Court : la route ajoute déjà le résumé de la semaine (attente plus courte sur le poste).
   const contexte = (corps.contexte ?? '').slice(0, 800);
@@ -132,15 +170,6 @@ export async function demanderSocrateSite(
   }
   if (!r.ok || !r.body) throw new Error('Socrate indisponible');
 
-  // Chaque phrase complète est lue dès qu'elle arrive, dans l'ordre. La voix travaille à côté :
-  // on continue de lire la réponse de Gemma sans l'attendre (sinon les deux se freinent).
-  let suite = Promise.resolve();
-  const dire = (phrase: string) => { suite = suite.then(() => direPhrase(phrase)); };
-  const direPhrase = async (phrase: string) => {
-    const texte = phrase.replace(/[*_#`>]/g, '').trim();
-    if (!texte) return;
-    surPhrase(texte, await voixDe(texte));
-  };
   const lecteur = r.body.getReader();
   const dec = new TextDecoder();
   let reste = '';
@@ -164,6 +193,7 @@ export async function demanderSocrateSite(
   }
   dire(texte);
   await suite;
+  if (dites.length) derniereReponse = dites;
 }
 
 /**

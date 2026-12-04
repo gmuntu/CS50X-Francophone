@@ -54,7 +54,7 @@ export default function BarreTuteur({ contexte, contexteCourt, notionTexte, titr
       try {
         const audio = await enregistrementVersPcm16(new Blob(morceaux, { type: rec.mimeType }));
         let lecture = Promise.resolve();
-        await demanderSocrateSite(
+        const resultat = await demanderSocrateSite(
           { audio, contexte: contexteCourt, moduleId, salleEtude: expliquer ? { mode: 'expliquer' } : {} },
           (q) => setLignes((l) => [...l, { who: 'eleve', text: q }]),
           (phrase, son) => {
@@ -66,6 +66,8 @@ export default function BarreTuteur({ contexte, contexteCourt, notionTexte, titr
           },
         );
         await lecture;
+        // Commande vocale (« ouvre la semaine 3 », « lance la vidéo ») : exécutée une fois la phrase dite.
+        try { resultat?.apres?.(); } catch {}
       } catch {
         setErreurLocale("Le tuteur vocal n'est pas disponible sur cet appareil sans Internet. Il fonctionne sur un ordinateur SavoirIA.");
       } finally {
@@ -115,7 +117,7 @@ export default function BarreTuteur({ contexte, contexteCourt, notionTexte, titr
   const erreur = enLigne ? live.error : erreurLocale;
 
   return (
-    <div className="mt-4 rounded-xl border border-white/20 bg-black/20 p-3">
+    <div data-pas-lu className="mt-4 rounded-xl border border-white/20 bg-black/20 p-3">
       <div className="flex flex-wrap items-center gap-2">
         {!actif ? (
           <button type="button" onClick={() => (enLigne ? live.start(`Saluez l'élève en une phrase et demandez-lui ce qu'il veut comprendre sur « ${titreNotion} ».`) : tourParTour())}
