@@ -160,13 +160,15 @@ async function gemmaFlux(corps: any): Promise<Response> {
   // Ollama envoie une ligne JSON par morceau ; on la ré-émet au format SSE de Gemini.
   // On lit jusqu'à avoir du texte à transmettre ou la fin : un pull qui ne transmet rien n'est
   // jamais rappelé, et la réponse resterait ouverte (dernier morceau d'Ollama : contenu vide).
+  // Réponse coupée par l'élève (cancel) : la lecture échoue ensuite ; ne jamais refermer un flux déjà fermé.
+  const fermer = (ctrl: ReadableStreamDefaultController) => { clearTimeout(minuteur); fin(); try { ctrl.close(); } catch {} };
   const flux = new ReadableStream({
     async pull(ctrl) {
       for (;;) {
         let morceau;
-        try { morceau = await lecteur.read(); } catch { clearTimeout(minuteur); fin(); ctrl.close(); return; } // Gemma s'est tue trop longtemps
+        try { morceau = await lecteur.read(); } catch { fermer(ctrl); return; } // Gemma s'est tue trop longtemps, ou réponse coupée
         const { value, done } = morceau;
-        if (done) { clearTimeout(minuteur); fin(); ctrl.close(); return; }
+        if (done) { fermer(ctrl); return; }
         relancer();
         reste += dec.decode(value, { stream: true });
         const lignes = reste.split('\n');
@@ -177,7 +179,7 @@ async function gemmaFlux(corps: any): Promise<Response> {
           try {
             const m = JSON.parse(l);
             const t = m?.message?.content ?? '';
-            if (t) { ctrl.enqueue(enc.encode(`data: ${JSON.stringify(enGemini(t))}\n\n`)); transmis = true; }
+            if (t) { try { ctrl.enqueue(enc.encode(`data: ${JSON.stringify(enGemini(t))}\n\n`)); } catch { return; } transmis = true; }
           } catch {}
         }
         if (transmis) return;

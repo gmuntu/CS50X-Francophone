@@ -100,6 +100,20 @@ const FIN_POLITESSE = / (s il te plait|s il vous plait|stp|svp|merci|maintenant|
 // « Retiens que… » : la suite de la phrase, telle qu'elle a été dite (accents gardés), devient la note.
 const RETENIR = /^(?:(?:ok|bon|alors|euh|dis|bonjour|salut)[\s,]+)*(?:socrate[\s,]+)?(?:(?:est-ce que |est ce que )?(?:tu peux |peux-tu |peux tu )?)?(?:retiens|retenir|souviens-toi|souviens toi|rappelle-toi|rappelle toi|note|noter|garde en tête|n['’]oublie pas)(?:\s+(?:bien|aussi))?(?:\s+que\s+|\s+qu['’]|\s+de\s+|\s*:\s*|\s+)(.+)$/i;
 
+/** Commandes du responsable sur la clé USB, dites librement (voir reconnaitreCommande). */
+function commandeCleUsb(p: string): Commande | null {
+  // Formes libres (transcription imparfaite) : un verbe d'action au début, et la clé USB citée.
+  // « Installe les mises à jour à partir de la clef USB », « peux-tu vérifier la clé SAVOIRIA »…
+  // Une question (« comment installer… ? ») ou un récit (« j'ai installé… ») n'en est jamais une.
+  if (!(/\b(cles?|clefs?) (usb|u s b|savoiria)\b|\b(usb|u s b)\b/.test(p) && p.split(' ').length <= 16)) return null;
+  {
+    const debut = '^(peux tu |tu peux |pourrais tu |tu pourrais |je veux que tu |je voudrais que tu |il faut |on va |on )?';
+    if (new RegExp(`${debut}(installe|installer|installez|mets a jour|mettre a jour|met a jour|fais (la|les) mises? a jour|faire (la|les) mises? a jour|lance (la|les) mises? a jour|lancer (la|les) mises? a jour)\\b`).test(p)) return { action: 'responsable_action', quoi: 'installer_cle' };
+    if (new RegExp(`${debut}(verifie|verifier|verifiez|controle|controler|teste|tester|regarde|regarder|analyse)\\b`).test(p)) return { action: 'responsable_action', quoi: 'verifier_cle' };
+  }
+  return null;
+}
+
 export function reconnaitreCommande(texte: string): Commande | null {
   const retenir = RETENIR.exec(String(texte ?? '').trim());
   if (retenir) {
@@ -114,7 +128,8 @@ export function reconnaitreCommande(texte: string): Commande | null {
   p = p.replace(POLITESSE, '');
   for (let i = 0; i < 2; i++) p = p.replace(FIN_POLITESSE, '');
   p = p.trim();
-  if (!p || p.split(' ').length > 10) return null;
+  if (!p) return null;
+  if (p.split(' ').length > 10) return commandeCleUsb(p); // phrase longue : une question, sauf une commande sur la clé USB
 
   if (/^(qu est ce que tu sais (de|sur) moi|que sais tu (de|sur) moi|tu sais quoi (de|sur) moi|qu est ce que tu te rappelles de moi|lis (moi )?mon carnet|montre (moi )?mon carnet|(ouvre )?mon carnet|qu est ce qu il y a dans mon carnet)$/.test(p)) return { action: 'carnet_lire' };
   if (/^(oublie|efface|supprime) (tout|toutes mes notes|tout mon carnet|mon carnet|tout ce que tu sais de moi)$|^vide mon carnet$/.test(p)) return { action: 'carnet_oublier_tout' };
@@ -127,6 +142,8 @@ export function reconnaitreCommande(texte: string): Commande | null {
   const cle = '(la )?cle( usb)?';
   if (new RegExp(`^(verifie|verifier|controle|teste) ${cle}$`).test(p)) return { action: 'responsable_action', quoi: 'verifier_cle' };
   if (new RegExp(`^((installe|installer|lance|fais|faire) (la )?mise a jour (depuis|a partir de|avec|de) ${cle}|(installe|installer) ${cle}|mets a jour (savoiria |l ordinateur )?(depuis|avec) ${cle})$`).test(p)) return { action: 'responsable_action', quoi: 'installer_cle' };
+  const libre = commandeCleUsb(p);
+  if (libre) return libre;
   if (/^((synchronise|synchroniser)( toi| l ordinateur| cet ordinateur)?( avec (le serveur|le site|savoiria|internet))?|lance la synchronisation)$/.test(p)) return { action: 'responsable_action', quoi: 'synchroniser' };
   if (/^((reviens|revenir|retourne|reviens en arriere) (a|sur|vers) (la version precedente|l ancienne version)|annule la (derniere )?mise a jour)$/.test(p)) return { action: 'responsable_action', quoi: 'revenir' };
 

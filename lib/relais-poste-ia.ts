@@ -103,7 +103,7 @@ export async function relaisTuteur(
             ctrl.close();
           } else if (m.done) ctrl.close();
           else ctrl.enqueue(m.value);
-        } catch { ctrl.close(); } finally { clearTimeout(silence); }
+        } catch { try { ctrl.close(); } catch {} } finally { clearTimeout(silence); } // réponse coupée : flux déjà fermé
       },
       cancel() { lecteur.cancel().catch(() => {}); arret.abort(); }, // l'élève a quitté la page
     });

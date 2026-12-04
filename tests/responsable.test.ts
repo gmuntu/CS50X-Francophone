@@ -66,9 +66,15 @@ describe('Responsable : commandes vocales reconnues', () => {
     expect(reconnaitreCommande('Installe la mise à jour depuis la clé USB')).toEqual({ action: 'responsable_action', quoi: 'installer_cle' });
     expect(reconnaitreCommande('Socrate, synchronise avec le serveur')).toEqual({ action: 'responsable_action', quoi: 'synchroniser' });
     expect(reconnaitreCommande('Reviens à la version précédente.')).toEqual({ action: 'responsable_action', quoi: 'revenir' });
+    // Transcriptions imparfaites
+    for (const t of ['Installe les mises à jour à partir de la clef USB.', 'Installe la clé USB à partir de la mise à jour', 'Socrate, peux-tu installer la mise à jour de la clé USB ?',
+      'Installe la nouvelle version qui est sur la clé U.S.B.', 'Mets à jour SavoirIA avec la clé USB', 'Installer la mise à jour sur la clé USB'])
+      expect(reconnaitreCommande(t), t).toEqual({ action: 'responsable_action', quoi: 'installer_cle' });
+    for (const t of ['Vérifie la clef USB', 'Peux-tu vérifier la clé SAVOIRIA ?', 'Contrôle la clé USB, s’il te plaît'])
+      expect(reconnaitreCommande(t), t).toEqual({ action: 'responsable_action', quoi: 'verifier_cle' });
   });
   it('les questions de cours restent des questions', () => {
-    for (const q of ['Quelle version de Python utilise CS50 ?', 'Comment vérifier une clé dans un dictionnaire ?', 'Pourquoi synchroniser des threads ?'])
+    for (const q of ["Comment installer Python depuis une clé USB ?", "J'ai installé la mise à jour depuis la clé USB hier", 'Pourquoi vérifier une clé USB ?', 'Quelle version de Python utilise CS50 ?', 'Comment vérifier une clé dans un dictionnaire ?', 'Pourquoi synchroniser des threads ?'])
       expect(reconnaitreCommande(q), q).toBeNull();
   });
 });
