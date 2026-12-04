@@ -44,7 +44,9 @@ export async function POST(req: Request) {
   }
 
   // Consigne d'ordinateur d'école (local: true), à partir des seuls paramètres reconnus.
-  const { systeme, messages, modeleTexte } = await preparerTuteur(parametresPropres(body), bornerMessages(body.messages), { local: true });
+  // Carnet de l'élève : lu par l'ordinateur d'école dans sa base, borné à 700 caractères, présenté comme données.
+  const propres = parametresPropres(body);
+  const { systeme, messages, modeleTexte } = await preparerTuteur(propres, bornerMessages(body.messages), { local: true, carnet: typeof propres.carnet === 'string' ? propres.carnet : undefined });
   try {
     return await fluxGemini({ systeme, messages, cle, modele: modeleTexte, entetes: { [ENTETE_MOTEUR]: 'gemini' } });
   } catch (e) {

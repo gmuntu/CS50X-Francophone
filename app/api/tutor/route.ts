@@ -6,6 +6,7 @@ import { quotaIA } from '@/lib/quota';
 import { refusSiPasInscrit } from '@/lib/acces-formation';
 import { IA_SLUG } from '@/lib/courses/ia-essentiels';
 import { depasse } from '@/lib/quota';
+import { resumeCarnet } from '@/lib/carnet';
 import { bornerMessages, lireJsonBorne, parametresPropres, preparerTuteur, type ParametresTuteur } from '@/lib/tuteur-consigne';
 import {
   ENTETE_MOTEUR, ENTETES_FLUX, JETONS_VOIX_GEMMA, fluxGemini, modeleGemma, moteurValide,
@@ -36,9 +37,9 @@ const jsonErreur = (error: string, status: number) => new Response(JSON.stringif
  *   Gemma répond sans rien demander. En Gemini forcé, pas de repli : un message clair.
  * La même conversation (messages) est envoyée quel que soit le moteur.
  */
-async function repondreAvecMoteur({ moteur, systeme, messages, modeleTexte, voix, horsLigne, userId, parametres, messagesBruts }: {
+async function repondreAvecMoteur({ moteur, systeme, messages, modeleTexte, voix, horsLigne, userId, parametres, messagesBruts, carnet }: {
   moteur: Moteur; systeme: string; messages: MessageTuteur[]; modeleTexte: string; voix: boolean; horsLigne: boolean;
-  userId: string;
+  userId: string; carnet: string;
   /** Pour le relais : seulement les paramètres de contexte et la conversation d'origine (le site en ligne refait la consigne). */
   parametres: ParametresTuteur; messagesBruts: MessageTuteur[];
 }): Promise<Response | null> {
@@ -73,7 +74,8 @@ async function repondreAvecMoteur({ moteur, systeme, messages, modeleTexte, voix
 
   // Limite Gemini par élève sur ce poste (compteur de la base de l'ordinateur), vérifiée juste avant de relayer.
   const eleveAuMaximum = () => depasse(`ia:tutor-poste-eleve:${userId}:${new Date().toISOString().slice(0, 10)}`, limiteEleveParJour(), 24 * 3600_000);
-  const relais = { parametres: parametresPropres(parametres), messages: bornerMessages(messagesBruts) };
+  // Le carnet relayé est celui lu ici dans la base, jamais celui qu'enverrait le navigateur.
+  const relais = { parametres: { ...parametresPropres(parametres), carnet: carnet || undefined }, messages: bornerMessages(messagesBruts) };
 
   if (moteur === 'gemma') return gemma();
   if (moteur === 'gemini') {
@@ -117,7 +119,9 @@ export async function POST(request: NextRequest) {
       ...m, content: String(m?.content ?? '').slice(0, 4000),
     }));
 
-    const { systeme, messages, modeleTexte } = await preparerTuteur(body, messagesBruts);
+    // Carnet de l'élève (progression, quiz, ses notes) : 5 lignes au plus, relues à chaque échange.
+    const carnet = await resumeCarnet(String((session.user as any).id ?? ''));
+    const { systeme, messages, modeleTexte } = await preparerTuteur(body, messagesBruts, { carnet });
 
     const geminiKey = process.env.GEMINI_API_KEY || process.env.EMINI_API_KEY;
     const abacusKey = process.env.ABACUSAI_API_KEY;
@@ -127,7 +131,7 @@ export async function POST(request: NextRequest) {
     if (moteur !== undefined) {
       const r = await repondreAvecMoteur({
         moteur, systeme, messages, modeleTexte, voix: body?.voix === true, horsLigne: body?.horsLigne === true,
-        userId: String((session.user as any).id ?? ''), parametres: body, messagesBruts,
+        userId: String((session.user as any).id ?? ''), parametres: body, messagesBruts, carnet,
       });
       if (r) return r;
     }
@@ -168,24 +172,29 @@ export async function POST(request: NextRequest) {
         });
       }
 
+      // Réponse coupée par l'élève : on arrête de lire et on n'écrit plus dans un flux fermé.
+      const reader = response?.body?.getReader?.();
+      let annule = false;
       const stream = new ReadableStream({
         async start(controller) {
-          const reader = response?.body?.getReader?.();
           const decoder = new TextDecoder();
           const encoder = new TextEncoder();
           try {
-            while (reader) {
+            while (reader && !annule) {
               const { done, value } = await reader.read();
-              if (done) break;
+              if (done || annule) break;
               const chunk = decoder.decode(value);
               controller.enqueue(encoder.encode(chunk));
             }
           } catch (error: any) {
-            console.error('Stream error:', error);
-            controller.error(error);
+            if (!annule) { console.error('Stream error:', error); try { controller.error(error); } catch {} }
           } finally {
-            controller.close();
+            try { controller.close(); } catch {}
           }
+        },
+        cancel() {
+          annule = true;
+          reader?.cancel().catch(() => {});
         },
       });
 

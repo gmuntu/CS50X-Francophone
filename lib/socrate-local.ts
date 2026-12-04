@@ -1,6 +1,5 @@
 import { envoyerTuteur, lireMode, messageErreurTuteur } from '@/lib/choix-moteur';
-import { reconnaitreCommande } from '@/lib/commandes-vocales';
-import { executerCommande, type ResultatCommande } from '@/lib/commandes-navigateur';
+import { executerCommande, reconnaitreIci, type ResultatCommande } from '@/lib/commandes-navigateur';
 
 // Socrate hors ligne : dialogue avec le petit serveur installé sur les ordinateurs SavoirIA
 // (savoiria-voix.sh). Whisper (oreilles) -> Gemma (cerveau) -> Piper (voix), sans Internet.
@@ -126,7 +125,7 @@ export async function demanderSocrateSite(
 
   // Commandes vocales (« ouvre la semaine 3 », « lis-moi cette page », « répète »…) : liste fermée,
   // exécutée par le site. Toute autre phrase est une question pour Socrate.
-  const commande = reconnaitreCommande(question);
+  const commande = reconnaitreIci(question);
   if (commande) {
     const resultat = await executerCommande(commande, {
       dire,

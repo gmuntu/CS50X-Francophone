@@ -88,6 +88,8 @@ model User {
   accessExpiresAt         DateTime?
   // Inscriptions de l'élève, une par formation (CS50x, L'essentiel de l'IA…)
   inscriptions            InscriptionFormation[]
+  // Carnet de Socrate : notes que l'élève lui a demandé de retenir
+  carnet                  CarnetEleve?
   @@index([institutionId])
 }
 
@@ -513,4 +515,16 @@ model ReglageFormation {
   bourseUniversitaire Boolean  // bourse universitaire (convention) proposée à l'inscription
   profWhatsApp        Boolean  @default(false) // onglet « Prof WhatsApp » actif (étape 5 ; « Bientôt » tant qu'il est éteint)
   updatedAt           DateTime @updatedAt
+}
+
+// Carnet de Socrate (« second cerveau » de l'élève) : seulement les notes que l'élève demande à Socrate de
+// retenir (« retiens que… »). La progression et les quiz n'y sont pas recopiés : ils sont lus à la source.
+// L'élève peut tout relire (« qu'est-ce que tu sais de moi ? ») et effacer (« oublie ça », « oublie tout »).
+// Synchronisé entre l'ordinateur d'école et le site : la version la plus récente (modifieLe) gagne.
+model CarnetEleve {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notes     Json     @default("[]") // [{ texte, date }] : 20 au plus, 200 caractères chacune
+  modifieLe DateTime @default(now())
 }

@@ -104,6 +104,9 @@ export async function fluxGemini({ systeme, messages, modele, cle, maxTokens = 2
   const decoder = new TextDecoder();
   const reader = geminiRes.body?.getReader();
 
+  // L'élève peut couper la réponse (interruption, page quittée) : le flux est alors annulé. On arrête
+  // de lire la réponse (Gemma s'arrête sur l'ordinateur d'école) et on n'écrit plus dans un flux fermé.
+  let annule = false;
   const clientStream = new ReadableStream({
     async start(controller) {
       if (!reader) {
@@ -112,7 +115,7 @@ export async function fluxGemini({ systeme, messages, modele, cle, maxTokens = 2
       }
       let buffer = '';
       try {
-        while (true) {
+        while (!annule) {
           const { done, value } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
@@ -131,12 +134,16 @@ export async function fluxGemini({ systeme, messages, modele, cle, maxTokens = 2
             } catch {}
           }
         }
-        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+        if (!annule) controller.enqueue(encoder.encode('data: [DONE]\n\n'));
       } catch (streamErr) {
-        console.error('Error forwarding Gemini stream:', streamErr);
+        if (!annule) console.error('Error forwarding Gemini stream:', streamErr);
       } finally {
-        controller.close();
+        try { controller.close(); } catch {} // déjà fermé par l'annulation
       }
+    },
+    cancel() {
+      annule = true;
+      reader?.cancel().catch(() => {});
     },
   });
 

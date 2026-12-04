@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Loader2, Volume2, AlertTriangle } from 'lucide-react';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 
@@ -11,6 +11,8 @@ import { detecterMode, demanderSocrateLocal, demanderSocrateSite, prechaufferTut
 import { creerConversation, type Conversation, type EtatConversation } from '@/lib/conversation-locale';
 import { lireMode, noterMoteur } from '@/lib/choix-moteur';
 import BadgeMoteur from '@/components/moteur-ia/badge-moteur';
+import { commandeGeminiLive } from '@/lib/commandes-navigateur';
+import { blocCarnet } from '@/lib/carnet-texte';
 
 /**
  * Ordinateur d'école, mode Auto ou Gemini : Gemini Live est-il possible ? (jeton demandé au site en ligne
@@ -67,7 +69,21 @@ export default function VoiceTutor({ moduleId, onActive, context: given, systemP
     return () => { alive = false; };
   }, [moduleId, given]);
 
-  const { status, error, start, stop } = useGeminiLive(context, systemPrompt);
+  // Commandes vocales aussi en ligne (« ouvre la semaine 2 ») : même liste fermée qu'hors ligne.
+  const liveRef = useRef<{ stop: () => void; envoyerTexte: (t: string) => boolean } | null>(null);
+  const surCommande = useCallback((texte: string) => commandeGeminiLive(texte, {
+    arreter: () => liveRef.current?.stop(),
+    envoyerTexte: (t) => liveRef.current?.envoyerTexte(t) ?? false,
+  }), []);
+  // Carnet de l'élève (progression, quiz, ses notes) : relu au début de chaque conversation en direct.
+  const [carnet, setCarnet] = useState('');
+  useEffect(() => {
+    let vivant = true;
+    fetch('/api/carnet', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (vivant) setCarnet(String(d?.resume ?? '')); }).catch(() => {});
+    return () => { vivant = false; };
+  }, [moduleId]);
+  const { status, error, start, stop, envoyerTexte, entendu } = useGeminiLive(`${context}${blocCarnet(carnet)}`, systemPrompt, { surCommande });
+  liveRef.current = { stop, envoyerTexte };
 
   // Socrate hors ligne : 'en-ligne' (Gemini Live), 'local' (ordinateur SavoirIA), 'pause'
   // Sur l'ordinateur SavoirIA : tour par tour sur l'ordinateur (Whisper + IA + voix locale) par défaut ;
@@ -133,6 +149,10 @@ export default function VoiceTutor({ moduleId, onActive, context: given, systemP
       </div>
       <p className="text-xs text-muted-foreground">
         {error ?? hint ?? 'Conversation vocale en direct. Parlez naturellement, vous pouvez interrompre Socrate.'}
+      </p>
+      {entendu && <p className="text-xs"><span className="font-bold">Toi :</span> {entendu}</p>}
+      <p className="text-xs text-muted-foreground">
+        Tu peux aussi lui dire : « ouvre la semaine 3 », « Salle d&apos;étude », « lance la vidéo », « reprends », « où j&apos;en suis ? », « retiens que… », « qu&apos;est-ce que tu sais de moi ? ».
       </p>
     </div>
   );
@@ -218,7 +238,7 @@ function SocrateLocal({ mode, context, moduleId, onActive, bureau, liveEchoue }:
       </p>
       {ORDINATEUR_LOCAL && (
         <p className="text-xs text-muted-foreground">
-          Tu peux aussi lui dire : « ouvre la semaine 3 », « Salle d&apos;étude », « lance la vidéo », « reprends », « où j&apos;en suis ? », « lis-moi cette page », « répète ».
+          Tu peux aussi lui dire : « ouvre la semaine 3 », « Salle d&apos;étude », « lance la vidéo », « reprends », « où j&apos;en suis ? », « retiens que… », « qu&apos;est-ce que tu sais de moi ? ». « lis-moi cette page », « répète », « retiens que… », « qu&apos;est-ce que tu sais de moi ? ».
         </p>
       )}
     </div>

@@ -14,9 +14,16 @@ export type Commande =
   | { action: 'ou_j_en_suis' }
   | { action: 'lire_page' }
   | { action: 'repeter' }
-  | { action: 'silence' };
+  | { action: 'silence' }
+  // Carnet de Socrate
+  | { action: 'carnet_lire' }
+  | { action: 'carnet_noter'; texte: string }
+  | { action: 'carnet_oublier' }
+  | { action: 'carnet_oublier_tout' }
+  | { action: 'confirmer' };
 
-export const ACTIONS = ['ouvrir_semaine', 'salle_etude', 'lancer_video', 'pause_video', 'reprendre', 'ou_j_en_suis', 'lire_page', 'repeter', 'silence'] as const;
+export const ACTIONS = ['ouvrir_semaine', 'salle_etude', 'lancer_video', 'pause_video', 'reprendre', 'ou_j_en_suis', 'lire_page', 'repeter', 'silence',
+  'carnet_lire', 'carnet_noter', 'carnet_oublier', 'carnet_oublier_tout', 'confirmer'] as const;
 
 /** Minuscules, sans accents ni ponctuation, espaces simples. */
 export function normaliser(texte: string): string {
@@ -26,6 +33,7 @@ export function normaliser(texte: string): string {
     .replace(/½/g, ' et demi')
     .replace(/[’']/g, ' ')
     .replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/([a-z])(\d)/g, '$1 $2') // « semaine2 » (transcription sans espace)
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -53,20 +61,35 @@ const ORDINAUX: Record<string, string> = {
 };
 
 // Formules de politesse retirées avant de chercher la commande (« Socrate, est-ce que tu peux… »).
-const POLITESSE = /^(((ok|bon|alors|euh|hey|he|dis|eh) )*(socrate )?((est ce que )?(tu peux|peux tu|pourrais tu|tu pourrais|tu veux bien|veux tu|je veux|je voudrais|j aimerais|on peut|peut on) )?(me |nous )?)/;
+const POLITESSE = /^(((ok|bon|alors|euh|hey|he|dis|eh|bonjour|salut|coucou|oui) )*(socrate )?((est ce que )?(tu peux|peux tu|pourrais tu|tu pourrais|tu veux bien|veux tu|je veux|je voudrais|j aimerais|on peut|peut on) )?(me |m |nous )?)/;
 const FIN_POLITESSE = / (s il te plait|s il vous plait|stp|svp|merci|maintenant|tout de suite)$/;
 
 /**
  * Reconnaît une commande par ses mots (immédiat, sans Gemma). Les phrases longues sont des questions :
  * « dans la semaine 3, peux-tu m'expliquer le tri ? » n'ouvre rien.
  */
+// « Retiens que… » : la suite de la phrase, telle qu'elle a été dite (accents gardés), devient la note.
+const RETENIR = /^(?:(?:ok|bon|alors|euh|dis|bonjour|salut)[\s,]+)*(?:socrate[\s,]+)?(?:(?:est-ce que |est ce que )?(?:tu peux |peux-tu |peux tu )?)?(?:retiens|retenir|souviens-toi|souviens toi|rappelle-toi|rappelle toi|note|noter|garde en tête|n['’]oublie pas)(?:\s+(?:bien|aussi))?(?:\s+que\s+|\s+qu['’]|\s+de\s+|\s*:\s*|\s+)(.+)$/i;
+
 export function reconnaitreCommande(texte: string): Commande | null {
+  const retenir = RETENIR.exec(String(texte ?? '').trim());
+  if (retenir) {
+    const note = retenir[1].replace(/[\s.!?…]+$/, '').trim();
+    // « Note la semaine 3 » ou « note ça » ne sont pas des notes : il faut une vraie phrase.
+    if (note.split(/\s+/).length >= 2 && note.split(/\s+/).length <= 40) return { action: 'carnet_noter', texte: note };
+  }
   let p = normaliser(texte);
   if (!p || p.split(' ').length > 16) return null;
+  // Avant de retirer les formules de politesse (« oui » en fait partie)
+  if (/^(oui|oui (vas y|oublie tout|efface tout|je suis sur|je suis sure|confirme|c est sur)|je confirme|confirme)$/.test(p)) return { action: 'confirmer' };
   p = p.replace(POLITESSE, '');
   for (let i = 0; i < 2; i++) p = p.replace(FIN_POLITESSE, '');
   p = p.trim();
   if (!p || p.split(' ').length > 10) return null;
+
+  if (/^(qu est ce que tu sais (de|sur) moi|que sais tu (de|sur) moi|tu sais quoi (de|sur) moi|qu est ce que tu te rappelles de moi|lis (moi )?mon carnet|montre (moi )?mon carnet|(ouvre )?mon carnet|qu est ce qu il y a dans mon carnet)$/.test(p)) return { action: 'carnet_lire' };
+  if (/^(oublie|efface|supprime) (tout|toutes mes notes|tout mon carnet|mon carnet|tout ce que tu sais de moi)$|^vide mon carnet$/.test(p)) return { action: 'carnet_oublier_tout' };
+  if (/^(oublie|efface) (ca|cela|ceci|cette note|la derniere note|ma derniere note|ce que je viens de dire)$/.test(p)) return { action: 'carnet_oublier' };
 
   if (/^(stop|arrete|arretes|arrete toi|tais toi|chut|silence|attends|attend|c est bon|ca suffit)$/.test(p)) return { action: 'silence' };
 
@@ -74,7 +97,7 @@ export function reconnaitreCommande(texte: string): Commande | null {
 
   if (/^(ou (est ce que )?j en suis|j en suis ou|ou en suis je|(quelle est |montre |donne |voir |dis )?(moi )?(ma progression|mon avancement)|qu est ce qu il me reste( a faire)?)$/.test(p)) return { action: 'ou_j_en_suis' };
 
-  const verbeAller = '(ouvre|ouvrir|ouvres|ouvrez|va|aller|vas|allez|allons|emmene moi|amene moi|montre moi|montre|montrez moi|montrez|affiche|affiche moi|affichez|passe|passez|passons|passe a|je vais|mets|met|mettez)';
+  const verbeAller = '(ouvre moi|ouvrez moi|ouvre nous|ouvre|ouvrir|ouvres|ouvrez|va|aller|vas|allez|allons|emmene moi|amene moi|montre moi|montre|montrez moi|montrez|affiche|affiche moi|affichez|passe|passez|passons|passe a|je vais|mets|met|mettez)';
   const sem = new RegExp(`^${verbeAller}( (a|dans|sur|en))?( la| le)? (semaine|lecon|cours|module) (.+)$`).exec(p)
     ?? /^(la )?(semaine|lecon) (.+)$/.exec(p);
   if (sem) {

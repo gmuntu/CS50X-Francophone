@@ -12,6 +12,7 @@ const { fausseBase } = vi.hoisted(() => ({
     quiz: { findUnique: vi.fn() },
     quizAttempt: { createMany: vi.fn(), findMany: vi.fn() },
     courseProgress: { findUnique: vi.fn(), upsert: vi.fn(), findMany: vi.fn() },
+    carnetEleve: { findUnique: vi.fn(), upsert: vi.fn(), findMany: vi.fn(async () => []) },
   },
 }));
 vi.mock('@/lib/prisma', () => ({ prisma: fausseBase }));

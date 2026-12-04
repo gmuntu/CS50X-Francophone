@@ -2,7 +2,7 @@
 // Chaque action est écrite ici, en clair : ouvrir une page du cours, lancer ou mettre en pause la vidéo,
 // lire la page, dire la progression, répéter. Rien ne supprime, ne modifie ni n'affiche de donnée secrète.
 import { CS50_MODULES, numeroModule } from '@/config/course-modules';
-import type { Commande } from '@/lib/commandes-vocales';
+import { reconnaitreCommande, type Commande } from '@/lib/commandes-vocales';
 
 export type ResultatCommande = {
   /** À faire une fois la phrase de Socrate dite (changer de page, lancer la vidéo). */
@@ -69,6 +69,34 @@ export function enMorceaux(texte: string, taille = 280): string[] {
   }
   if (cur) out.push(cur);
   return out;
+}
+
+/** Carnet de Socrate (lib/carnet.ts, /api/carnet) : renvoie la phrase à dire. */
+async function carnet(corps?: Record<string, unknown>): Promise<string> {
+  try {
+    const r = await fetch('/api/carnet', corps
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps), signal: AbortSignal.timeout(10_000) }
+      : { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+    const d = await r.json().catch(() => ({}));
+    return String(d?.phrase ?? d?.erreur ?? "Je n'arrive pas à ouvrir ton carnet pour le moment.");
+  } catch {
+    return "Je n'arrive pas à ouvrir ton carnet pour le moment.";
+  }
+}
+
+// « Oublie tout » attend un « oui » dans les 30 secondes ; sans cela, « oui » reste une réponse à Socrate.
+const CONFIRMATION_MS = 30_000;
+let confirmationJusqua = 0;
+
+/**
+ * Reconnaît une commande dans la phrase de l'élève. « Oui » n'est une commande que juste après
+ * « oublie tout » : le reste du temps, c'est une réponse normale à Socrate.
+ */
+export function reconnaitreIci(texte: string): Commande | null {
+  const c = reconnaitreCommande(texte);
+  if (c?.action === 'confirmer' && Date.now() > confirmationJusqua) return null;
+  if (c && c.action !== 'confirmer' && c.action !== 'carnet_oublier_tout') confirmationJusqua = 0;
+  return c;
 }
 
 async function progression(): Promise<{ phrase: string; adresse?: string } | null> {
@@ -142,6 +170,29 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
       return page(p.adresse);
     }
 
+    case 'carnet_lire':
+      dire(await carnet());
+      return {};
+
+    case 'carnet_noter':
+      dire(await carnet({ action: 'ajouter', texte: c.texte }));
+      return {};
+
+    case 'carnet_oublier':
+      dire(await carnet({ action: 'oublier' }));
+      return {};
+
+    case 'carnet_oublier_tout':
+      confirmationJusqua = Date.now() + CONFIRMATION_MS;
+      dire("Tu veux vraiment que j'oublie toutes tes notes ? Tes quiz et ta progression ne changent pas. Dis « oui » pour confirmer.");
+      return {};
+
+    case 'confirmer':
+      if (Date.now() > confirmationJusqua) return {};
+      confirmationJusqua = 0;
+      dire(await carnet({ action: 'oublier_tout' }));
+      return {};
+
     case 'lire_page': {
       const texte = texteDeLaPage();
       if (!texte) { dire('Je ne trouve pas de texte à lire sur cette page.'); return {}; }
@@ -151,4 +202,24 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
       return {};
     }
   }
+}
+
+/**
+ * Gemini Live (en ligne) : même liste fermée de commandes, reconnue sur la transcription de l'élève.
+ * Changer de page ou lancer la vidéo : la conversation s'arrête et l'action a lieu tout de suite.
+ * Une phrase à dire (progression, semaine inconnue) : Gemini la dit. « Répète » et « lis-moi cette page »
+ * restent à Gemini, qui sait le faire lui-même. Renvoie vrai si la phrase était une commande prise en charge.
+ */
+export function commandeGeminiLive(texteEleve: string, live: { arreter: () => void; envoyerTexte: (t: string) => boolean }): boolean {
+  const c = reconnaitreIci(texteEleve);
+  if (!c || c.action === 'repeter' || c.action === 'lire_page') return false;
+  void (async () => {
+    const phrases: string[] = [];
+    const r = await executerCommande(c, { dire: (t) => phrases.push(t), rejouer: () => false });
+    if (r.apres || r.finir) { live.arreter(); try { r.apres?.(); } catch {} return; }
+    if (phrases.length && c.action !== 'pause_video') {
+      live.envoyerTexte(`[COMMANDE] Dis à l'élève, mot pour mot et sans rien ajouter : « ${phrases.join(' ')} »`);
+    }
+  })();
+  return true;
 }
