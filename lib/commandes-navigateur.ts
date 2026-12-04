@@ -9,6 +9,9 @@ export type ResultatCommande = {
   apres?: () => void;
   /** La conversation s'arrête (vidéo lancée, « tais-toi ») : Socrate n'écoute plus. */
   finir?: boolean;
+  /** Changement de page demandé : il a lieu même si la phrase de confirmation est coupée
+   *  (l'écho de la voix de Socrate dans le micro peut passer pour une interruption). */
+  changerDePage?: boolean;
 };
 
 type Outils = {
@@ -23,6 +26,7 @@ const IA = 'ia-essentiels';
 const coursCourant = () => (window.location.pathname.startsWith(`/formations/${IA}`) ? IA : window.location.pathname.startsWith('/formations/') && !/^\/formations\/?$/.test(window.location.pathname) ? 'autre' : 'cs50x');
 const semaineParlee = (n: string) => (n === 'bonus' ? 'bonus' : n.replace('½', ' et demie'));
 const aller = (adresse: string) => () => window.location.assign(adresse);
+const page = (adresse: string): ResultatCommande => ({ apres: aller(adresse), changerDePage: true });
 
 /** La vidéo de la page : lecteur enregistré sur l'ordinateur, lecteur YouTube, ou bouton « Lancer la vidéo ». */
 function video(): { lancer: () => void; pause: () => void } | null {
@@ -94,19 +98,19 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
         const n = Number(c.semaine);
         if (!Number.isInteger(n) || n < 1 || n > 12) { dire("Cette semaine n'existe pas dans L'essentiel de l'IA."); return {}; }
         dire(`J'ouvre la semaine ${n}.`);
-        return { apres: aller(`/formations/${IA}/semaine/${n}`) };
+        return page(`/formations/${IA}/semaine/${n}`);
       }
       const m = CS50_MODULES.find((x) => (c.semaine === 'bonus' ? x.bonus : numeroModule(x) === c.semaine));
       if (!m) { dire("Cette semaine n'existe pas dans CS50. Les semaines vont de 0 à 10, avec la semaine 7 et demie et le bonus."); return {}; }
       dire(`J'ouvre ${c.semaine === 'bonus' ? 'le bonus' : `la semaine ${semaineParlee(c.semaine)}`} : ${m.title.replace(/^(Semaine [^:]+|Bonus)\s*:\s*/, '')}.`);
-      return { apres: aller(`/courses/cs50x/lessons/${m.id}`) };
+      return page(`/courses/cs50x/lessons/${m.id}`);
     }
 
     case 'salle_etude': {
       if (coursCourant() !== 'cs50x') { dire("La Salle d'étude accompagne le cours CS50. Pour cette formation, utilise la Salle de cours."); return {}; }
       const lecon = /^\/courses\/cs50x\/lessons\/(\d+)/.exec(window.location.pathname)?.[1];
       dire("J'ouvre la Salle d'étude.");
-      return { apres: aller(lecon ? `/salle-etude?semaine=${lecon}` : '/salle-etude') };
+      return page(lecon ? `/salle-etude?semaine=${lecon}` : '/salle-etude');
     }
 
     case 'lancer_video': {
@@ -135,7 +139,7 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
       if (!p?.adresse) { dire(p?.phrase || 'Je ne trouve pas ta progression pour le moment.'); return {}; }
       if (p.adresse === window.location.pathname) { dire(`Tu y es déjà. ${p.phrase}`); return {}; }
       dire(`On reprend. ${p.phrase}`);
-      return { apres: aller(p.adresse) };
+      return page(p.adresse);
     }
 
     case 'lire_page': {

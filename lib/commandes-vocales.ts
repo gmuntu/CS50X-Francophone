@@ -37,11 +37,20 @@ const NOMBRES: Record<string, string> = {
 
 /** « 3 », « trois », « sept et demi », « bonus » -> « 3 », « 7½ », « bonus » ; sinon null. */
 export function lireSemaine(mots: string): string | null {
+  mots = mots.trim().replace(/^(numero|n|no) /, '');
+  if (mots === 'de') return '2';
   const m = /^(\d{1,2}|zero|une?|premiere|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze)( et demi(e)?| demi(e)?| 5)?\b/.exec(mots.trim());
   if (!m) return /^(bonus|cyber)/.test(mots.trim()) ? 'bonus' : null;
   const n = NOMBRES[m[1]] ?? String(Number(m[1]));
   return m[2] ? `${n}½` : n;
 }
+
+const ORDINAUX: Record<string, string> = {
+  premiere: '1', premier: '1', '1re': '1', '1ere': '1', deuxieme: '2', seconde: '2', '2e': '2', '2eme': '2',
+  troisieme: '3', '3e': '3', '3eme': '3', quatrieme: '4', '4e': '4', '4eme': '4', cinquieme: '5', '5e': '5', '5eme': '5',
+  sixieme: '6', '6e': '6', '6eme': '6', septieme: '7', '7e': '7', '7eme': '7', huitieme: '8', '8e': '8', '8eme': '8',
+  neuvieme: '9', '9e': '9', '9eme': '9', dixieme: '10', '10e': '10', '10eme': '10',
+};
 
 // Formules de politesse retirées avant de chercher la commande (« Socrate, est-ce que tu peux… »).
 const POLITESSE = /^(((ok|bon|alors|euh|hey|he|dis|eh) )*(socrate )?((est ce que )?(tu peux|peux tu|pourrais tu|tu pourrais|tu veux bien|veux tu|je veux|je voudrais|j aimerais|on peut|peut on) )?(me |nous )?)/;
@@ -65,13 +74,16 @@ export function reconnaitreCommande(texte: string): Commande | null {
 
   if (/^(ou (est ce que )?j en suis|j en suis ou|ou en suis je|(quelle est |montre |donne |voir |dis )?(moi )?(ma progression|mon avancement)|qu est ce qu il me reste( a faire)?)$/.test(p)) return { action: 'ou_j_en_suis' };
 
-  const verbeAller = '(ouvre|ouvrir|ouvres|va|aller|vas|allons|emmene moi|amene moi|montre moi|montre|affiche|affiche moi|passe|passons|passe a|je vais|mets|met)';
+  const verbeAller = '(ouvre|ouvrir|ouvres|ouvrez|va|aller|vas|allez|allons|emmene moi|amene moi|montre moi|montre|montrez moi|montrez|affiche|affiche moi|affichez|passe|passez|passons|passe a|je vais|mets|met|mettez)';
   const sem = new RegExp(`^${verbeAller}( (a|dans|sur|en))?( la| le)? (semaine|lecon|cours|module) (.+)$`).exec(p)
     ?? /^(la )?(semaine|lecon) (.+)$/.exec(p);
   if (sem) {
     const n = lireSemaine(sem[sem.length - 1]);
     if (n) return { action: 'ouvrir_semaine', semaine: n };
   }
+  // « la deuxième semaine », « ouvre la 3e semaine »
+  const ord = new RegExp(`^(${verbeAller}( (a|dans|sur|en))?( la| le)? |la )?(\\S+) (semaine|lecon)$`).exec(p);
+  if (ord && ORDINAUX[ord[ord.length - 2]]) return { action: 'ouvrir_semaine', semaine: ORDINAUX[ord[ord.length - 2]] };
   if (new RegExp(`^(${verbeAller}( (a|dans|sur|en))?( la| le)? )?(le )?(bonus|cybersecurite)$`).test(p)) return { action: 'ouvrir_semaine', semaine: 'bonus' };
   if (new RegExp(`^(${verbeAller}( (a|dans|sur|en))?( la)? )?salle (d )?etude$`).test(p)) return { action: 'salle_etude' };
 
