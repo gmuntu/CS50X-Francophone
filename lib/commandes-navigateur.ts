@@ -2,7 +2,8 @@
 // Chaque action est écrite ici, en clair : ouvrir une page du cours, lancer ou mettre en pause la vidéo,
 // lire la page, dire la progression, répéter. Rien ne supprime, ne modifie ni n'affiche de donnée secrète.
 import { CS50_MODULES, numeroModule } from '@/config/course-modules';
-import { reconnaitreCommande, type Commande } from '@/lib/commandes-vocales';
+import { CLE_SUIVI } from '@/lib/suivi-action';
+import { NOMS_ACTIONS, reconnaitreCommande, type ActionResponsable, type Commande } from '@/lib/commandes-vocales';
 
 export type ResultatCommande = {
   /** À faire une fois la phrase de Socrate dite (changer de page, lancer la vidéo). */
@@ -84,9 +85,45 @@ async function carnet(corps?: Record<string, unknown>): Promise<string> {
   }
 }
 
-// « Oublie tout » attend un « oui » dans les 30 secondes ; sans cela, « oui » reste une réponse à Socrate.
+// « Oublie tout » et les actions du responsable attendent un « oui » dans les 30 secondes ;
+// sans cela, « oui » reste une réponse à Socrate. Le PIN tapé n'est gardé qu'en mémoire, jusqu'au « oui ».
 const CONFIRMATION_MS = 30_000;
 let confirmationJusqua = 0;
+let enAttente: { type: 'oublier_tout' } | { type: 'responsable'; quoi: ActionResponsable; pin: string } | null = null;
+const attendre = (a: NonNullable<typeof enAttente>) => { enAttente = a; confirmationJusqua = Date.now() + CONFIRMATION_MS; };
+const oublierAttente = () => { enAttente = null; confirmationJusqua = 0; };
+
+/** Responsable informatique : appel à /api/responsable (rôle ADMIN vérifié par le serveur). */
+async function responsable(init?: RequestInit, info?: string): Promise<{ ok: boolean; phrase: string }> {
+  try {
+    const r = await fetch(info ? `/api/responsable?info=${info}` : '/api/responsable', { cache: 'no-store', signal: AbortSignal.timeout(20_000), ...init });
+    const d = await r.json().catch(() => ({}));
+    return { ok: r.ok, phrase: String(d?.phrase ?? d?.erreur ?? 'Je ne peux pas faire cela pour le moment.') };
+  } catch {
+    return { ok: false, phrase: 'Je ne peux pas faire cela pour le moment.' };
+  }
+}
+
+/**
+ * Demande le PIN au clavier (fenêtre DemandePin, jamais à voix haute). Renvoie null si annulé.
+ * Sans fenêtre disponible (site en ligne), renvoie null au bout d'une seconde.
+ */
+function demanderPin(titre: string): Promise<string | null> {
+  return new Promise((ok) => {
+    let fini = false;
+    const fin = (v: string | null) => { if (!fini) { fini = true; ok(v); } };
+    const ev = new CustomEvent('savoiria:demander-pin', { detail: { titre, repondre: fin } });
+    window.dispatchEvent(ev);
+    if (!(ev as any).__pris) setTimeout(() => fin(null), 1000);
+    setTimeout(() => fin(null), 120_000);
+  });
+}
+
+/** Annonce à voix haute de l'avancement d'une action (composant SuiviAction, qui survit au redémarrage du site). */
+function suivreAction() {
+  try { localStorage.setItem(CLE_SUIVI, JSON.stringify({ depuis: Date.now(), dites: 0 })); } catch {}
+  window.dispatchEvent(new Event('savoiria:suivi-action'));
+}
 
 /**
  * Reconnaît une commande dans la phrase de l'élève. « Oui » n'est une commande que juste après
@@ -94,8 +131,8 @@ let confirmationJusqua = 0;
  */
 export function reconnaitreIci(texte: string): Commande | null {
   const c = reconnaitreCommande(texte);
-  if (c?.action === 'confirmer' && Date.now() > confirmationJusqua) return null;
-  if (c && c.action !== 'confirmer' && c.action !== 'carnet_oublier_tout') confirmationJusqua = 0;
+  if (c?.action === 'confirmer' && (!enAttente || Date.now() > confirmationJusqua)) return null;
+  if (c && c.action !== 'confirmer' && c.action !== 'carnet_oublier_tout' && c.action !== 'responsable_action') oublierAttente();
   return c;
 }
 
@@ -183,15 +220,37 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
       return {};
 
     case 'carnet_oublier_tout':
-      confirmationJusqua = Date.now() + CONFIRMATION_MS;
+      attendre({ type: 'oublier_tout' });
       dire("Tu veux vraiment que j'oublie toutes tes notes ? Tes quiz et ta progression ne changent pas. Dis « oui » pour confirmer.");
       return {};
 
-    case 'confirmer':
-      if (Date.now() > confirmationJusqua) return {};
-      confirmationJusqua = 0;
-      dire(await carnet({ action: 'oublier_tout' }));
+    case 'confirmer': {
+      const a = enAttente;
+      const encore = Date.now() <= confirmationJusqua;
+      oublierAttente();
+      if (!a || !encore) return {};
+      if (a.type === 'oublier_tout') { dire(await carnet({ action: 'oublier_tout' })); return {}; }
+      const r = await responsable({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: a.quoi, pin: a.pin }) });
+      dire(r.phrase);
+      if (r.ok) suivreAction();
       return {};
+    }
+
+    case 'responsable_info':
+      dire((await responsable(undefined, c.info)).phrase);
+      return {};
+
+    case 'responsable_action': {
+      // Rôle vérifié d'abord (sinon, inutile de demander un PIN), puis PIN au clavier, puis « oui » à voix haute.
+      const droit = await responsable(undefined, 'suivi');
+      if (!droit.ok) { dire(droit.phrase); return {}; }
+      dire(`Pour ${NOMS_ACTIONS[c.quoi]}, tape ton code PIN à l'écran.`);
+      const pin = await demanderPin(`Code PIN pour ${NOMS_ACTIONS[c.quoi]}`);
+      if (!pin) { dire("D'accord, je n'ai rien fait."); return {}; }
+      attendre({ type: 'responsable', quoi: c.quoi, pin });
+      dire(`Je vais ${NOMS_ACTIONS[c.quoi]}. Dis « oui » pour commencer.`);
+      return {};
+    }
 
     case 'lire_page': {
       const texte = texteDeLaPage();

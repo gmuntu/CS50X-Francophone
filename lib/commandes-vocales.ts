@@ -20,10 +20,24 @@ export type Commande =
   | { action: 'carnet_noter'; texte: string }
   | { action: 'carnet_oublier' }
   | { action: 'carnet_oublier_tout' }
-  | { action: 'confirmer' };
+  | { action: 'confirmer' }
+  // Responsable informatique (ordinateur d'école, rôle ADMIN ; les actions demandent aussi le PIN)
+  | { action: 'responsable_info'; info: InfoResponsable }
+  | { action: 'responsable_action'; quoi: ActionResponsable };
+
+export type InfoResponsable = 'version' | 'etat' | 'eleves';
+export type ActionResponsable = 'verifier_cle' | 'installer_cle' | 'synchroniser' | 'revenir';
+/** Ce que fait chaque action, dit à voix haute avant de demander « oui ». */
+export const NOMS_ACTIONS: Record<ActionResponsable, string> = {
+  verifier_cle: 'vérifier la clé USB',
+  installer_cle: 'installer la mise à jour depuis la clé USB',
+  synchroniser: 'synchroniser cet ordinateur avec le site SavoirIA',
+  revenir: 'revenir à la version précédente de SavoirIA',
+};
 
 export const ACTIONS = ['ouvrir_semaine', 'salle_etude', 'lancer_video', 'pause_video', 'reprendre', 'ou_j_en_suis', 'lire_page', 'repeter', 'silence',
-  'carnet_lire', 'carnet_noter', 'carnet_oublier', 'carnet_oublier_tout', 'confirmer'] as const;
+  'carnet_lire', 'carnet_noter', 'carnet_oublier', 'carnet_oublier_tout', 'confirmer',
+  'responsable_info', 'responsable_action'] as const;
 
 /** Minuscules, sans accents ni ponctuation, espaces simples. */
 export function normaliser(texte: string): string {
@@ -90,6 +104,16 @@ export function reconnaitreCommande(texte: string): Commande | null {
   if (/^(qu est ce que tu sais (de|sur) moi|que sais tu (de|sur) moi|tu sais quoi (de|sur) moi|qu est ce que tu te rappelles de moi|lis (moi )?mon carnet|montre (moi )?mon carnet|(ouvre )?mon carnet|qu est ce qu il y a dans mon carnet)$/.test(p)) return { action: 'carnet_lire' };
   if (/^(oublie|efface|supprime) (tout|toutes mes notes|tout mon carnet|mon carnet|tout ce que tu sais de moi)$|^vide mon carnet$/.test(p)) return { action: 'carnet_oublier_tout' };
   if (/^(oublie|efface) (ca|cela|ceci|cette note|la derniere note|ma derniere note|ce que je viens de dire)$/.test(p)) return { action: 'carnet_oublier' };
+
+  // Responsable informatique
+  if (/^((c est )?quelle (est la )?version( de savoiria)?( est installee| tourne| on a| il y a)?( sur (cet|l) ordinateur)?|c est quelle version)$/.test(p)) return { action: 'responsable_info', info: 'version' };
+  if (/^((est ce que )?tout (fonctionne|marche)( t il| bien)?|(quel est l |l )?etat (de l ordinateur|du systeme|des services|de savoiria)|verifie (que tout fonctionne|l etat de l ordinateur|l ordinateur))$/.test(p)) return { action: 'responsable_info', info: 'etat' };
+  if (/^combien (d eleves|d etudiants)( (aujourd hui|ont travaille( aujourd hui)?|sont venus( aujourd hui)?|cette journee))?$/.test(p)) return { action: 'responsable_info', info: 'eleves' };
+  const cle = '(la )?cle( usb)?';
+  if (new RegExp(`^(verifie|verifier|controle|teste) ${cle}$`).test(p)) return { action: 'responsable_action', quoi: 'verifier_cle' };
+  if (new RegExp(`^((installe|installer|lance|fais|faire) (la )?mise a jour (depuis|a partir de|avec|de) ${cle}|(installe|installer) ${cle}|mets a jour (savoiria |l ordinateur )?(depuis|avec) ${cle})$`).test(p)) return { action: 'responsable_action', quoi: 'installer_cle' };
+  if (/^((synchronise|synchroniser)( toi| l ordinateur| cet ordinateur)?( avec (le serveur|le site|savoiria|internet))?|lance la synchronisation)$/.test(p)) return { action: 'responsable_action', quoi: 'synchroniser' };
+  if (/^((reviens|revenir|retourne|reviens en arriere) (a|sur|vers) (la version precedente|l ancienne version)|annule la (derniere )?mise a jour)$/.test(p)) return { action: 'responsable_action', quoi: 'revenir' };
 
   if (/^(stop|arrete|arretes|arrete toi|tais toi|chut|silence|attends|attend|c est bon|ca suffit)$/.test(p)) return { action: 'silence' };
 

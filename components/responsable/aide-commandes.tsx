@@ -1,0 +1,56 @@
+'use client';
+
+import { useState } from 'react';
+import { useSession } from 'next-auth/react';
+
+const ELEVE = [
+  ['« Ouvre la semaine 3 »', 'ouvre la leçon de cette semaine'],
+  ['« Salle d’étude »', 'ouvre la Salle d’étude'],
+  ['« Lance la vidéo » / « Mets la vidéo en pause »', ''],
+  ['« Reprends »', 'retourne où tu t’étais arrêté'],
+  ['« Où j’en suis ? »', 'ta progression'],
+  ['« Lis-moi cette page »', 'lecture à voix haute'],
+  ['« Répète »', 'Socrate redit sa réponse'],
+  ['« Tais-toi »', 'Socrate s’arrête'],
+  ['« Retiens que … »', 'Socrate le note dans ton carnet'],
+  ['« Qu’est-ce que tu sais de moi ? »', 'Socrate lit ton carnet'],
+  ['« Oublie ça » / « Oublie tout »', 'efface tes notes (jamais tes quiz ni ta progression)'],
+];
+const RESPONSABLE = [
+  ['« Quelle version est installée ? »', ''],
+  ['« Tout fonctionne-t-il ? »', 'site, Gemma, voix, Whisper, vidéos, disque'],
+  ['« Combien d’élèves aujourd’hui ? »', ''],
+  ['« Vérifie la clé USB » 🔐', ''],
+  ['« Installe la mise à jour depuis la clé USB » 🔐', ''],
+  ['« Synchronise avec le serveur » 🔐', ''],
+  ['« Reviens à la version précédente » 🔐', ''],
+];
+
+/** Bouton « ? » : les commandes vocales possibles, selon le rôle (élève, ou responsable sur un ordinateur d'école). */
+export default function AideCommandes() {
+  const [ouvert, setOuvert] = useState(false);
+  const { data } = useSession();
+  const responsable = process.env.NEXT_PUBLIC_SAVOIRIA_LOCAL === '1' && (data?.user as any)?.role === 'ADMIN';
+  const ligne = ([phrase, effet]: string[], i: number) => (
+    <li key={i}><span className="font-semibold">{phrase}</span>{effet ? <span className="text-muted-foreground"> — {effet}</span> : null}</li>
+  );
+  return (
+    <span className="relative inline-block">
+      <button type="button" onClick={() => setOuvert((o) => !o)} aria-expanded={ouvert} aria-label="Commandes vocales possibles"
+        className="w-6 h-6 rounded-full border border-border text-xs font-bold text-muted-foreground hover:bg-muted">?</button>
+      {ouvert && (
+        <div className="absolute z-50 right-0 mt-2 w-80 max-h-96 overflow-auto rounded-xl border border-border bg-card p-3 shadow-xl text-xs space-y-2 text-left">
+          <p className="font-bold">Tu peux dire à Socrate :</p>
+          <ul className="space-y-1">{ELEVE.map(ligne)}</ul>
+          {responsable && (
+            <>
+              <p className="font-bold pt-2 border-t border-border">Responsable informatique :</p>
+              <ul className="space-y-1">{RESPONSABLE.map(ligne)}</ul>
+              <p className="text-muted-foreground">🔐 : code PIN tapé à l’écran, puis « oui » pour commencer.</p>
+            </>
+          )}
+        </div>
+      )}
+    </span>
+  );
+}

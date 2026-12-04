@@ -231,6 +231,19 @@ export default function AdminDashboardClient({ stats, recentSubmissions, role }:
           </Link>
         )}
 
+        {!isInstructor && process.env.NEXT_PUBLIC_SAVOIRIA_LOCAL === '1' && (
+          <Link
+            href="/admin/responsable"
+            className="mb-6 flex items-center justify-between bg-card border border-border rounded-xl p-5 hover:border-primary transition"
+          >
+            <div>
+              <p className="font-bold text-foreground">Responsable informatique</p>
+              <p className="text-sm text-muted-foreground">Commandes vocales de cet ordinateur et journal des actions (clé USB, synchronisation, retour en arrière)</p>
+            </div>
+            <ArrowRight className="w-5 h-5 text-muted-foreground" />
+          </Link>
+        )}
+
         {!isInstructor && (
           <Link
             href="/admin/partners"

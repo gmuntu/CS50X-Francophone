@@ -3,12 +3,19 @@
 import { SessionProvider } from 'next-auth/react';
 import { Toaster } from 'sonner';
 import PwaRegister from '@/components/pwa/pwa-register';
+import DemandePin from '@/components/responsable/demande-pin';
+import SuiviAction from '@/components/responsable/suivi-action';
+
+// Ordinateur d'école : fenêtre du PIN et suivi des actions du responsable informatique.
+const ORDINATEUR_LOCAL = process.env.NEXT_PUBLIC_SAVOIRIA_LOCAL === '1';
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <SessionProvider>
       {children}
       <PwaRegister />
+      {ORDINATEUR_LOCAL && <DemandePin />}
+      {ORDINATEUR_LOCAL && <SuiviAction />}
       <Toaster position="top-right" richColors />
     </SessionProvider>
   );

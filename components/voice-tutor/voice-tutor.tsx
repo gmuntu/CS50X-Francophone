@@ -13,6 +13,7 @@ import { lireMode, noterMoteur } from '@/lib/choix-moteur';
 import BadgeMoteur from '@/components/moteur-ia/badge-moteur';
 import { commandeGeminiLive } from '@/lib/commandes-navigateur';
 import { blocCarnet } from '@/lib/carnet-texte';
+import AideCommandes from '@/components/responsable/aide-commandes';
 
 /**
  * Ordinateur d'école, mode Auto ou Gemini : Gemini Live est-il possible ? (jeton demandé au site en ligne
@@ -151,8 +152,9 @@ export default function VoiceTutor({ moduleId, onActive, context: given, systemP
         {error ?? hint ?? 'Conversation vocale en direct. Parlez naturellement, vous pouvez interrompre Socrate.'}
       </p>
       {entendu && <p className="text-xs"><span className="font-bold">Toi :</span> {entendu}</p>}
-      <p className="text-xs text-muted-foreground">
-        Tu peux aussi lui dire : « ouvre la semaine 3 », « Salle d&apos;étude », « lance la vidéo », « reprends », « où j&apos;en suis ? », « retiens que… », « qu&apos;est-ce que tu sais de moi ? ».
+      <p className="text-xs text-muted-foreground flex items-center gap-2">
+        <span className="flex-1">Tu peux aussi lui dire : « ouvre la semaine 3 », « lance la vidéo », « où j&apos;en suis ? », « retiens que… ».</span>
+        <AideCommandes />
       </p>
     </div>
   );
@@ -237,8 +239,9 @@ function SocrateLocal({ mode, context, moduleId, onActive, bureau, liveEchoue }:
           : <>Pas d&apos;Internet : Socrate t&apos;aide grâce à cet ordinateur. Appuie pour parler, appuie encore quand tu as fini. Parle pendant qu&apos;il répond pour l&apos;interrompre.</>}
       </p>
       {ORDINATEUR_LOCAL && (
-        <p className="text-xs text-muted-foreground">
-          Tu peux aussi lui dire : « ouvre la semaine 3 », « Salle d&apos;étude », « lance la vidéo », « reprends », « où j&apos;en suis ? », « retiens que… », « qu&apos;est-ce que tu sais de moi ? ». « lis-moi cette page », « répète », « retiens que… », « qu&apos;est-ce que tu sais de moi ? ».
+        <p className="text-xs text-muted-foreground flex items-center gap-2">
+          <span className="flex-1">Tu peux aussi lui dire : « ouvre la semaine 3 », « lance la vidéo », « où j&apos;en suis ? », « lis-moi cette page », « retiens que… ».</span>
+          <AideCommandes />
         </p>
       )}
     </div>

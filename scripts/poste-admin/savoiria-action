@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# =====================================================================
+#  SavoirIA — actions du responsable informatique (ordinateur d'école)
+#
+#  Lancé par le site (compte « savoiria ») via sudo, avec UNE des 4 actions fixes :
+#      verifier-cle | installer-cle | synchroniser | revenir
+#  La règle sudoers (savoiria-actions) n'autorise que ces 4 commandes exactes, sans autre argument.
+#  Le travail se fait à part (systemd-run) : il continue quand le site redémarre pendant l'installation.
+#  Avancement : /var/lib/savoiria-action/etat.json ; journal : /var/lib/savoiria-action/journal.log.
+#
+#  Clé USB : refusée si sa liste d'empreintes (SHA256SUMS) n'est pas signée par la clé de SavoirIA
+#  (/usr/local/lib/savoiria/cle-publique.pem). Aucune commande ne touche aux données des élèves,
+#  aux mots de passe ni aux clés.
+#
+#  Ce fichier appartient à root (/usr/local/lib/savoiria). Il ne vient jamais du dossier du site.
+# =====================================================================
+set -uo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 022
+
+MOI=/usr/local/lib/savoiria/savoiria-action
+DOSSIER=/opt/savoiria
+SITE="$DOSSIER/site"
+ETAT_DIR=/var/lib/savoiria-action
+ETAT="$ETAT_DIR/etat.json"
+JOURNAL="$ETAT_DIR/journal.log"
+PUB=/usr/local/lib/savoiria/cle-publique.pem
+TRAVAIL="$ETAT_DIR/travail"
+EMPLACEMENTS=(/media/*/SAVOIRIA /media/SAVOIRIA /mnt/shared/removable/SAVOIRIA /mnt/chromeos/removable/SAVOIRIA)
+
+ACTION="${1:-}"
+case "$ACTION" in verifier-cle|installer-cle|synchroniser|revenir) ;; *) echo "Action inconnue." >&2; exit 2 ;; esac
+[[ $EUID -eq 0 ]] || { echo "Réservé à root (via sudo)." >&2; exit 2; }
+
+install -d -m 750 -o root -g savoiria "$ETAT_DIR"
+install -d -m 700 -o root -g root "$TRAVAIL"
+
+# ---------- 1. Appel par le site : on lance le travail à part, puis on rend la main ----------
+if [ "${2:-}" != "--executer" ]; then
+  [ $# -eq 1 ] || { echo "Aucun argument libre." >&2; exit 2; }
+  if systemctl list-units --all --plain --no-legend 'savoiria-action-*' 2>/dev/null | grep -q ' active '; then
+    echo "Une action est déjà en cours." >&2; exit 3
+  fi
+  systemd-run --quiet --collect --unit "savoiria-action-$ACTION-$(date +%s)" "$MOI" "$ACTION" --executer
+  exit $?
+fi
+
+# ---------- 2. Le travail ----------
+exec 9>"$ETAT_DIR/verrou"; flock -n 9 || exit 3
+
+DEBUT=$(date -Is)
+ETAPES=()
+esc() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/ }; printf '%s' "$s"; }
+ecrire_etat() { # fini(true/false) ok(true/false/null) message
+  local liste="" e
+  for e in "${ETAPES[@]}"; do liste+="${liste:+,}\"$(esc "$e")\""; done
+  local tmp; tmp=$(mktemp "$ETAT_DIR/.etat.XXXX")
+  printf '{"action":"%s","debut":"%s","maj":"%s","etapes":[%s],"fini":%s,"ok":%s,"message":"%s"}\n' \
+    "$ACTION" "$DEBUT" "$(date -Is)" "$liste" "$1" "$2" "$(esc "$3")" > "$tmp"
+  chmod 640 "$tmp"; chgrp savoiria "$tmp"; mv -f "$tmp" "$ETAT"
+}
+etape() { ETAPES+=("$1"); ecrire_etat false null "$1"; }
+finir() { # ok message
+  ecrire_etat true "$1" "$2"
+  printf '%s\t%s\t%s\t%s\n' "$(date -Is)" "$ACTION" "$([ "$1" = true ] && echo réussi || echo échec)" "$(esc "$2")" >> "$JOURNAL"
+  chmod 640 "$JOURNAL"; chgrp savoiria "$JOURNAL"
+  rm -rf "${TRAVAIL:?}/"*
+  [ "$1" = true ] && exit 0 || exit 1
+}
+
+trouver_cle() {
+  local d
+  for d in "${EMPLACEMENTS[@]}"; do [ -f "$d/SHA256SUMS" ] && { printf '%s' "$d"; return 0; }; done
+  return 1
+}
+
+# Vérifie la clé : signature de la liste d'empreintes (copiée ici d'abord), puis chaque fichier de la clé.
+verifier_cle() {
+  CLE=$(trouver_cle) || finir false "Je ne trouve pas la clé SAVOIRIA. Branchez-la ; sur un Chromebook, partagez-la avec Linux dans Fichiers."
+  etape "Clé trouvée. Vérification de la signature."
+  [ -f "$PUB" ] || finir false "La clé publique de SavoirIA manque sur cet ordinateur : impossible de vérifier la clé."
+  [ -f "$CLE/SHA256SUMS.sig" ] || finir false "Cette clé n'est pas signée par SavoirIA : je ne l'utilise pas."
+  cp -- "$CLE/SHA256SUMS" "$TRAVAIL/SHA256SUMS" && cp -- "$CLE/SHA256SUMS.sig" "$TRAVAIL/SHA256SUMS.sig" \
+    || finir false "Je n'arrive pas à lire la clé."
+  openssl pkeyutl -verify -pubin -inkey "$PUB" -rawin -in "$TRAVAIL/SHA256SUMS" -sigfile "$TRAVAIL/SHA256SUMS.sig" >/dev/null 2>&1 \
+    || finir false "La signature de cette clé n'est pas valide : je ne l'utilise pas."
+  # Noms de fichiers simples seulement (jamais « .. » ni chemin absolu)
+  if grep -qvE '^[0-9a-f]{64}  [A-Za-z0-9][A-Za-z0-9._/-]*$' "$TRAVAIL/SHA256SUMS" || grep -q '\.\.' "$TRAVAIL/SHA256SUMS"; then
+    finir false "La liste des fichiers de la clé n'est pas valide."
+  fi
+  etape "Signature valide. Vérification des fichiers, cela prend quelques minutes."
+  ( cd "$CLE" && sha256sum --quiet -c "$TRAVAIL/SHA256SUMS" ) >/dev/null 2>&1 \
+    || finir false "Un fichier de la clé est abîmé : recopiez la clé."
+  VERSION_CLE=$(head -c 200 "$CLE/VERSION" 2>/dev/null | tr -cd 'A-Za-z0-9 ._:/-' || true)
+}
+
+case "$ACTION" in
+  verifier-cle)
+    etape "Recherche de la clé SAVOIRIA."
+    verifier_cle
+    finir true "La clé est valide${VERSION_CLE:+ : version $VERSION_CLE}. Elle peut être installée."
+    ;;
+
+  installer-cle)
+    etape "Recherche de la clé SAVOIRIA."
+    verifier_cle
+    grep -q '  installer-hors-ligne.sh$' "$TRAVAIL/SHA256SUMS" || finir false "Le programme d'installation manque sur la clé."
+    # Le programme d'installation est copié ici, puis comparé à la liste signée, avant d'être lancé.
+    cp -- "$CLE/installer-hors-ligne.sh" "$TRAVAIL/installer.sh" || finir false "Je n'arrive pas à lire la clé."
+    ATTENDU=$(awk '$2 == "installer-hors-ligne.sh" { print $1 }' "$TRAVAIL/SHA256SUMS")
+    [ "$(sha256sum "$TRAVAIL/installer.sh" | cut -d' ' -f1)" = "$ATTENDU" ] || finir false "Le programme d'installation de la clé a changé : je ne l'utilise pas."
+    etape "Installation de la mise à jour${VERSION_CLE:+ $VERSION_CLE}. Le site va redémarrer."
+    JOURNAL_INST="$TRAVAIL/installation.log"
+    SAVOIRIA_CLE="$CLE" SAVOIRIA_SOMMES="$TRAVAIL/SHA256SUMS" bash "$TRAVAIL/installer.sh" > "$JOURNAL_INST" 2>&1 &
+    PID=$!
+    VUES=0
+    while kill -0 "$PID" 2>/dev/null; do
+      sleep 2
+      # Chaque étape de l'installateur (« ==> 3/7  Base de données… ») est annoncée.
+      mapfile -t LIGNES < <(grep '^==> ' "$JOURNAL_INST" 2>/dev/null | sed -E 's/^==> ([0-9]+\/[0-9]+ +)?//')
+      while [ "$VUES" -lt "${#LIGNES[@]}" ]; do etape "${LIGNES[$VUES]}"; VUES=$((VUES + 1)); done
+    done
+    wait "$PID"; CODE=$?
+    if [ "$CODE" -eq 0 ] && ! grep -q '\[ERREUR\]' "$JOURNAL_INST"; then
+      finir true "Mise à jour installée${VERSION_CLE:+ : $VERSION_CLE}. Tout fonctionne. L'ancienne version est gardée."
+    fi
+    RAISON=$(grep -E '\[ERREUR\]|abîmé|manque|nécessaire' "$JOURNAL_INST" | head -1 | sed 's/^ *//' | cut -c1-200)
+    finir false "L'installation a échoué${RAISON:+ : $RAISON}. Vous pouvez dire « reviens à la version précédente »."
+    ;;
+
+  synchroniser)
+    etape "Connexion au site SavoirIA."
+    curl -fsI --max-time 10 https://www.savoiria.online >/dev/null 2>&1 || finir false "Pas d'Internet : synchronisation impossible pour le moment."
+    [ -x /usr/local/bin/savoiria-synchro ] || finir false "La synchronisation n'est pas installée sur cet ordinateur."
+    etape "Synchronisation des élèves, des quiz et des carnets."
+    if SORTIE=$(/usr/local/bin/savoiria-synchro 2>&1); then
+      echo "$SORTIE" | grep -q 'terminée' && finir true "Synchronisation terminée." \
+        || finir false "La synchronisation n'a pas eu lieu (une mise à jour est peut-être en cours). Réessayez dans quelques minutes."
+    fi
+    finir false "La synchronisation a échoué. Vérifiez la clé de poste et la date de l'ordinateur."
+    ;;
+
+  revenir)
+    etape "Recherche de la version précédente."
+    AVANT=$(ls -d "$DOSSIER"/site.avant-* 2>/dev/null | sort | tail -1)
+    [ -n "$AVANT" ] && [ -d "$AVANT" ] || finir false "Aucune version précédente n'est gardée sur cet ordinateur."
+    etape "Retour à la version précédente. Le site va redémarrer."
+    systemctl stop savoiria-site
+    RETIREE="$DOSSIER/site.retiree-$(date +%Y%m%d-%H%M%S)"
+    mv "$SITE" "$RETIREE" && mv "$AVANT" "$SITE" || { systemctl start savoiria-site; finir false "Le retour en arrière a échoué ; rien n'a changé."; }
+    # La configuration actuelle (clé de poste…) est gardée. Jamais à travers un lien (le compte du site
+    # possède ces dossiers : un lien piégé ferait lire ou modifier un autre fichier par root).
+    [ -L "$SITE/.env" ] && rm -f "$SITE/.env"
+    if [ -f "$RETIREE/.env" ] && [ ! -L "$RETIREE/.env" ]; then cp --remove-destination -p "$RETIREE/.env" "$SITE/.env"; fi
+    chown -R savoiria:savoiria "$SITE"; [ -f "$SITE/.env" ] && [ ! -L "$SITE/.env" ] && chmod 600 "$SITE/.env"
+    systemctl start savoiria-site
+    for _ in $(seq 1 60); do curl -fs -o /dev/null http://localhost:3000 && break; sleep 2; done
+    curl -fs -o /dev/null http://localhost:3000 \
+      && finir true "C'est fait : la version précédente est en place. La version retirée est gardée à côté." \
+      || finir false "La version précédente ne démarre pas. Regardez le journal : journalctl -u savoiria-site."
+    ;;
+esac
