@@ -72,7 +72,7 @@ async function progression(): Promise<{ phrase: string; adresse?: string } | nul
     const r = await fetch(`/api/tutor/progression?cours=${coursCourant() === IA ? IA : 'cs50x'}`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) return { phrase: String(d?.erreur ?? 'Je ne trouve pas ta progression pour le moment.') };
-    return { phrase: String(d?.phrase ?? ''), adresse: typeof d?.adresse === 'string' && d.adresse.startsWith('/') ? d.adresse : undefined };
+    return { phrase: String(d?.phrase ?? ''), adresse: typeof d?.adresse === 'string' && /^\/(?![/\\])/.test(d.adresse) ? d.adresse : undefined };
   } catch {
     return null;
   }
