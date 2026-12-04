@@ -2,7 +2,7 @@
 // Chaque action est écrite ici, en clair : ouvrir une page du cours, lancer ou mettre en pause la vidéo,
 // lire la page, dire la progression, répéter. Rien ne supprime, ne modifie ni n'affiche de donnée secrète.
 import { CS50_MODULES, numeroModule } from '@/config/course-modules';
-import type { Commande } from '@/lib/commandes-vocales';
+import { reconnaitreCommande, type Commande } from '@/lib/commandes-vocales';
 
 export type ResultatCommande = {
   /** À faire une fois la phrase de Socrate dite (changer de page, lancer la vidéo). */
@@ -151,4 +151,24 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
       return {};
     }
   }
+}
+
+/**
+ * Gemini Live (en ligne) : même liste fermée de commandes, reconnue sur la transcription de l'élève.
+ * Changer de page ou lancer la vidéo : la conversation s'arrête et l'action a lieu tout de suite.
+ * Une phrase à dire (progression, semaine inconnue) : Gemini la dit. « Répète » et « lis-moi cette page »
+ * restent à Gemini, qui sait le faire lui-même. Renvoie vrai si la phrase était une commande prise en charge.
+ */
+export function commandeGeminiLive(texteEleve: string, live: { arreter: () => void; envoyerTexte: (t: string) => boolean }): boolean {
+  const c = reconnaitreCommande(texteEleve);
+  if (!c || c.action === 'repeter' || c.action === 'lire_page') return false;
+  void (async () => {
+    const phrases: string[] = [];
+    const r = await executerCommande(c, { dire: (t) => phrases.push(t), rejouer: () => false });
+    if (r.apres || r.finir) { live.arreter(); try { r.apres?.(); } catch {} return; }
+    if (phrases.length && c.action !== 'pause_video') {
+      live.envoyerTexte(`[COMMANDE] Dis à l'élève, mot pour mot et sans rien ajouter : « ${phrases.join(' ')} »`);
+    }
+  })();
+  return true;
 }
