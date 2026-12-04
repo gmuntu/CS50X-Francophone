@@ -1,0 +1,3 @@
+# SavoirIA — le site (compte « savoiria ») peut lancer SEULEMENT ces 4 actions du responsable informatique,
+# sans aucun autre argument. Rien d'autre n'est autorisé en root.
+savoiria ALL=(root) NOPASSWD: /usr/local/lib/savoiria/savoiria-action verifier-cle, /usr/local/lib/savoiria/savoiria-action installer-cle, /usr/local/lib/savoiria/savoiria-action synchroniser, /usr/local/lib/savoiria/savoiria-action revenir

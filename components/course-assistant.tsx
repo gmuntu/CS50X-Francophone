@@ -21,6 +21,7 @@ import { formulesLisibles } from '@/lib/formules';
 import { envoyerTuteur, messageErreurTuteur } from '@/lib/choix-moteur';
 import BadgeMoteur from '@/components/moteur-ia/badge-moteur';
 import { executerCommande, reconnaitreIci } from '@/lib/commandes-navigateur';
+import AideCommandes from '@/components/responsable/aide-commandes';
 
 type DayType = 'MONDAY' | 'WEDNESDAY' | 'FRIDAY';
 
@@ -982,6 +983,7 @@ export default function CourseAssistant({ moduleConfig, audioScripts, quizzes }:
 
         {/* Formulaire */}
         <form onSubmit={handleSubmit} className="flex gap-2 items-center pt-3 border-t border-border/70">
+          <AideCommandes />
           <button
             type="button"
             onClick={startListening}

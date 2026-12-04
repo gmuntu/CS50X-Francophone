@@ -102,6 +102,13 @@ if [[ "${VERSION:-}" =~ ^poste-v[0-9]+$ ]]; then
     install -m 755 "$T" /usr/local/lib/savoiria/savoiria-videos.sh
   fi
   rm -f "$T"
+  # Actions du responsable informatique (commandes vocales, clé USB signée) : même règle, depuis GitHub.
+  D=$(mktemp -d)
+  for F in savoiria-action sudoers-savoiria-actions cle-publique.pem savoiria-responsable.sh installer-actions.sh; do
+    curl -fsSL "https://raw.githubusercontent.com/gmuntu/CS50X-Francophone/$VERSION/scripts/poste-admin/$F" -o "$D/$F" || true
+  done
+  if [ -s "$D/savoiria-action" ] && [ -s "$D/installer-actions.sh" ]; then bash "$D/installer-actions.sh" "$D" || true; fi
+  rm -rf "$D"
 fi
 SECRET_FICHIER=/var/lib/savoiria/.secret
 [ -f "$SECRET_FICHIER" ] || { head -c 32 /dev/urandom | base64 > "$SECRET_FICHIER"; chmod 600 "$SECRET_FICHIER"; chown savoiria "$SECRET_FICHIER"; }
