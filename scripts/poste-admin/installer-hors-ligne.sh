@@ -2,9 +2,9 @@
 # =====================================================================
 #  SavoirIA — mise à jour HORS LIGNE depuis la clé USB
 #
-#  Pour un ordinateur Ubuntu où SavoirIA est DÉJÀ installé (savoiria-local.sh).
-#  Apporte sans Internet : l'application (déjà construite), les 52 vidéos,
-#  Gemma e2b et les données des voix (Javert/Estelle, Piper, Whisper).
+#  Pour un ordinateur Ubuntu ou Chromebook où SavoirIA est DÉJÀ installé (savoiria-local.sh).
+#  Apporte sans Internet : l'application (déjà construite), les 52 vidéos, Gemma e2b,
+#  les voix complètes (Javert/Estelle, Piper, Whisper) avec leur programme : Python 3.12 et ses paquets.
 #
 #  Utilisation :   sudo bash /media/$USER/SAVOIRIA/installer-hors-ligne.sh
 #  (ou à la voix, par le responsable informatique : « installe la mise à jour depuis la clé USB » ;
@@ -82,8 +82,73 @@ cp -rn "$TMP/voix/." "$DOSSIER/voix/"
 [ -d "$DOSSIER/pocket-modeles" ] && cp -rn "$TMP/pocket-modeles/." "$DOSSIER/pocket-modeles/" || cp -r "$TMP/pocket-modeles" "$DOSSIER/"
 cp -n "$TMP/whisper/models/ggml-base.bin" "$DOSSIER/whisper/models/"
 rm -rf "$TMP"; chmod -R a+rX "$DOSSIER/voix" "$DOSSIER/pocket-modeles" "$DOSSIER/whisper/models"
+# Programmes des voix SANS Internet : Python 3.12 autonome (le même sur Ubuntu et Chromebook) et tous
+# les paquets, chacun vérifié par son empreinte. Installés à côté, essayés, puis mis en place ;
+# si quelque chose échoue, les voix déjà installées restent.
+if [ -f "$CLE/voix-programmes.tar.gz" ]; then
+  P=$(mktemp -d); tar -C "$P" --no-same-owner -xzf "$CLE/voix-programmes.tar.gz"
+  PY="$DOSSIER/python3.12"
+  rm -rf "$PY.neuf"; mv "$P/python3.12" "$PY.neuf"; chmod -R a+rX "$PY.neuf"
+  [ -d "$PY" ] && { rm -rf "$PY.avant"; mv "$PY" "$PY.avant"; }; mv "$PY.neuf" "$PY"
+  neuf_venv() { # nom roues exigences
+    rm -rf "$DOSSIER/$1.neuf"
+    "$PY/bin/python3" -m venv "$DOSSIER/$1.neuf" \
+      && "$DOSSIER/$1.neuf/bin/pip" install --quiet --no-index --find-links "$P/$2" --require-hashes --no-deps -r "$P/$3"
+  }
+  # La voix naturelle (Pocket) : essayée hors ligne avec les modèles de la clé avant d'être mise en place.
+  ESSAI="from pocket_tts import TTSModel; m = TTSModel.load_model(language='french'); m.get_state_for_audio_prompt('javert')"
+  if neuf_venv pocket-venv wheels-pocket requirements-pocket.txt \
+     && sudo -u savoiria env HF_HOME="$DOSSIER/pocket-modeles" HF_HUB_OFFLINE=1 "$DOSSIER/pocket-venv.neuf/bin/python" -c "$ESSAI" >/dev/null 2>&1; then
+    systemctl stop savoiria-voix 2>/dev/null || true
+    rm -rf "$DOSSIER/pocket-venv.avant"; [ -d "$DOSSIER/pocket-venv" ] && mv "$DOSSIER/pocket-venv" "$DOSSIER/pocket-venv.avant"
+    mv "$DOSSIER/pocket-venv.neuf" "$DOSSIER/pocket-venv"; echo "   [OK] voix naturelle (Python 3.12)"
+  else
+    rm -rf "$DOSSIER/pocket-venv.neuf"; echo "   [ATTENTION] voix naturelle non mise à jour : l'ancienne est gardée"
+  fi
+  # Piper (voix de secours, jamais muet)
+  if neuf_venv piper-venv wheels-piper requirements-piper.txt \
+     && echo "Bonjour." | "$DOSSIER/piper-venv.neuf/bin/piper" --model "$DOSSIER/voix/socrate.onnx" --output_file "$P/essai.wav" >/dev/null 2>&1; then
+    rm -rf "$DOSSIER/piper-venv.avant"; [ -d "$DOSSIER/piper-venv" ] && mv "$DOSSIER/piper-venv" "$DOSSIER/piper-venv.avant"
+    mv "$DOSSIER/piper-venv.neuf" "$DOSSIER/piper-venv"; echo "   [OK] Piper (Python 3.12)"
+  else
+    rm -rf "$DOSSIER/piper-venv.neuf"; echo "   [ATTENTION] Piper non mis à jour : l'ancien est gardé"
+  fi
+  install -m 644 "$P/serveur_pocket.py" "$DOSSIER/serveur_pocket.py"
+  rm -rf "$P"
+  # Le service de la voix (isolé : aucun accès réseau hors de cet ordinateur, rien d'autre à écrire que son cache)
+  [ -L /var/cache/savoiria-voix ] && rm -f /var/cache/savoiria-voix
+  install -d -o savoiria -g savoiria -m 700 /var/cache/savoiria-voix
+  cat > /etc/systemd/system/savoiria-voix.service <<UNITE
+[Unit]
+Description=SavoirIA voix naturelle (Pocket TTS, hors ligne)
+After=network.target
+
+[Service]
+User=savoiria
+Environment=HF_HOME=$DOSSIER/pocket-modeles
+Environment=HF_HUB_OFFLINE=1
+Environment=PORT=8766
+Environment=VOIX_CACHE=/var/cache/savoiria-voix
+ExecStart=$DOSSIER/pocket-venv/bin/python $DOSSIER/serveur_pocket.py
+Restart=always
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/cache/savoiria-voix
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=2500M
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
+UNITE
+  systemctl daemon-reload; systemctl enable savoiria-voix >/dev/null 2>&1 || true
+fi
 # Voix naturelle : 4 fils de calcul au plus (plus rapide sur les petits processeurs)
-[ -f "$DOSSIER/serveur_pocket.py" ] && sed -i 's/^FILS = .*/FILS = int(os.environ.get("VOIX_THREADS") or min(4, torch.get_num_threads()))/' "$DOSSIER/serveur_pocket.py" && systemctl restart savoiria-voix 2>/dev/null || true
+[ -f "$DOSSIER/serveur_pocket.py" ] && sed -i 's/^FILS = .*/FILS = int(os.environ.get("VOIX_THREADS") or min(4, torch.get_num_threads()))/' "$DOSSIER/serveur_pocket.py"
+systemctl restart savoiria-voix 2>/dev/null || true
 
 # Actions du responsable informatique (commandes vocales) : programme root, règle sudoers, clé publique.
 [ -f "$CLE/installer-actions.sh" ] && bash "$CLE/installer-actions.sh" "$CLE" || true
