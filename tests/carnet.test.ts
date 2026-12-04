@@ -132,7 +132,11 @@ describe('Carnet : commandes vocales', () => {
     expect(fetch).not.toHaveBeenCalled(); // rien n'est effacé sans le « oui »
     const maintenant = Date.now();
     vi.spyOn(Date, 'now').mockReturnValue(maintenant + 31_000);
-    expect(reconnaitreIci('Oui')).toBeNull(); // trop tard
+    const tard = reconnaitreIci('Oui'); // trop tard : rien n'est effacé, et Socrate le dit
+    await executerCommande(tard!, { dire, rejouer: () => false });
+    expect(dire).toHaveBeenLastCalledWith(expect.stringMatching(/trop long : je n'ai rien fait/));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(reconnaitreIci('Oui')).toBeNull();
     vi.spyOn(Date, 'now').mockReturnValue(maintenant);
     await executerCommande({ action: 'carnet_oublier_tout' }, { dire, rejouer: () => false });
     expect(reconnaitreIci('Oui, vas-y')).toEqual({ action: 'confirmer' });

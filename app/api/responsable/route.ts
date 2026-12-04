@@ -46,15 +46,19 @@ export async function POST(request: Request) {
   if (id instanceof Response) return id;
   const corps = await request.json().catch(() => null) as { action?: unknown; pin?: unknown } | null;
   if (!estActionResponsable(corps?.action)) return refus('Action inconnue.', 400);
-  if (await pinBloque(id)) return refus('Trop de codes PIN faux : les actions sont bloquées pendant 15 minutes.', 429);
+  // Journal du site (journalctl -u savoiria-site) : qui a demandé quoi. Jamais le PIN.
+  const noter = (resultat: string) => console.info(`[responsable] ${corps.action} demandé par ${id} : ${resultat}`);
+  if (await pinBloque(id)) { noter('bloqué (PIN)'); return refus('Trop de codes PIN faux : les actions sont bloquées pendant 15 minutes.', 429); }
   if (!(await pinValide(id, corps?.pin))) {
     await noterPinFaux(id);
+    noter('PIN faux');
     const c = await prisma.compteur.findUnique({ where: { cle: `pin-echec:${id}` } }).catch(() => null);
     const reste = Math.max(0, PIN_ESSAIS_MAX - (c?.nombre ?? 0));
     return refus(reste > 0 ? `Code PIN incorrect. Encore ${reste} essai${reste > 1 ? 's' : ''}.` : 'Code PIN incorrect. Les actions sont bloquées pendant 15 minutes.', 403);
   }
   await oublierPinFaux(id);
   const r = await lancerAction(corps.action);
+  noter(r.ok ? 'lancé' : `refusé : ${r.message}`);
   if (!r.ok) return refus(r.message, 409);
   return Response.json({ phrase: `C'est parti : je vais ${NOMS_ACTIONS[corps.action]}. Je te dirai chaque étape.` });
 }

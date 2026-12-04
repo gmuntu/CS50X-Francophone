@@ -172,6 +172,25 @@ describe('Responsable : PIN tapé, puis « oui » à voix haute', () => {
     expect(JSON.parse(post!.corps!)).toEqual({ action: 'installer_cle', pin: '482916' });
     expect(evenements.some((e) => e.type === 'savoiria:suivi-action')).toBe(true);
     expect(reconnaitreIci('oui')).toBeNull(); // le PIN ne sert qu'une fois
+
+    // Réponses naturelles : « Oui, commence », « Oui Socrate »… ; « non » annule ; hésitation = rien.
+    for (const reponse of ['Oui, commence.', 'Oui Socrate', "D'accord, vas-y", 'Ouais, installe-la']) {
+      await executerCommande({ action: 'responsable_action', quoi: 'installer_cle' }, outils);
+      expect(reconnaitreIci(reponse), reponse).toEqual({ action: 'confirmer' });
+    }
+    await executerCommande({ action: 'responsable_action', quoi: 'revenir' }, outils);
+    expect(reconnaitreIci('Oui mais pourquoi ?')).toBeNull();
+    const non = reconnaitreIci('Non, pas maintenant');
+    expect(non).toEqual({ action: 'refuser' });
+    const avant = appels.filter((a) => a.corps).length;
+    await executerCommande(non!, outils);
+    expect(dits.at(-1)).toBe("D'accord, je n'ai rien fait.");
+    expect(reconnaitreIci('oui')).toBeNull();
+    expect(appels.filter((a) => a.corps).length).toBe(avant);
+    // Sans confirmation attendue, les autres commandes restent les mêmes.
+    expect(reconnaitreIci('Lance la vidéo')).toEqual({ action: 'lancer_video' });
+    expect(reconnaitreIci("C'est bon")).toEqual({ action: 'silence' });
+    expect(reconnaitreIci('Non')).toBeNull();
     vi.unstubAllGlobals();
   });
 });

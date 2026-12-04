@@ -21,6 +21,7 @@ export type Commande =
   | { action: 'carnet_oublier' }
   | { action: 'carnet_oublier_tout' }
   | { action: 'confirmer' }
+  | { action: 'refuser' }
   // Responsable informatique (ordinateur d'école, rôle ADMIN ; les actions demandent aussi le PIN)
   | { action: 'responsable_info'; info: InfoResponsable }
   | { action: 'responsable_action'; quoi: ActionResponsable };
@@ -36,10 +37,24 @@ export const NOMS_ACTIONS: Record<ActionResponsable, string> = {
 };
 
 export const ACTIONS = ['ouvrir_semaine', 'salle_etude', 'lancer_video', 'pause_video', 'reprendre', 'ou_j_en_suis', 'lire_page', 'repeter', 'silence',
-  'carnet_lire', 'carnet_noter', 'carnet_oublier', 'carnet_oublier_tout', 'confirmer',
+  'carnet_lire', 'carnet_noter', 'carnet_oublier', 'carnet_oublier_tout', 'confirmer', 'refuser',
   'responsable_info', 'responsable_action'] as const;
 
 /** Minuscules, sans accents ni ponctuation, espaces simples. */
+/**
+ * Réponse à une confirmation attendue (« Dis oui pour commencer ») : seulement quand une confirmation
+ * est en cours (reconnaitreIci), sinon « oui » / « non » restent des réponses à Socrate.
+ * « Oui », « oui, commence », « oui Socrate », « d'accord, vas-y »… jamais avec un mot d'hésitation.
+ */
+export function reponseConfirmation(texte: string): 'oui' | 'non' | null {
+  const p = normaliser(texte);
+  if (!p || p.split(' ').length > 7) return null;
+  if (/^(non|non merci|annule|annuler|laisse tomber|pas maintenant|surtout pas)( [a-z0-9]+){0,4}$/.test(p)) return 'non';
+  if (/\b(non|pas|mais|attends|attend|annule|pourquoi|comment|quoi)\b/.test(p)) return null;
+  if (/^(oui|ouais|ok|okay|d accord|je confirme|confirme|vas y|allez y|c est parti)( [a-z0-9]+){0,5}$/.test(p)) return 'oui';
+  return null;
+}
+
 export function normaliser(texte: string): string {
   return (texte ?? '')
     .toLowerCase()
