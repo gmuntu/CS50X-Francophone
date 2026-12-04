@@ -26,6 +26,7 @@ export function normaliser(texte: string): string {
     .replace(/½/g, ' et demi')
     .replace(/[’']/g, ' ')
     .replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/([a-z])(\d)/g, '$1 $2') // « semaine2 » (transcription sans espace)
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -53,7 +54,7 @@ const ORDINAUX: Record<string, string> = {
 };
 
 // Formules de politesse retirées avant de chercher la commande (« Socrate, est-ce que tu peux… »).
-const POLITESSE = /^(((ok|bon|alors|euh|hey|he|dis|eh) )*(socrate )?((est ce que )?(tu peux|peux tu|pourrais tu|tu pourrais|tu veux bien|veux tu|je veux|je voudrais|j aimerais|on peut|peut on) )?(me |nous )?)/;
+const POLITESSE = /^(((ok|bon|alors|euh|hey|he|dis|eh|bonjour|salut|coucou|oui) )*(socrate )?((est ce que )?(tu peux|peux tu|pourrais tu|tu pourrais|tu veux bien|veux tu|je veux|je voudrais|j aimerais|on peut|peut on) )?(me |m |nous )?)/;
 const FIN_POLITESSE = / (s il te plait|s il vous plait|stp|svp|merci|maintenant|tout de suite)$/;
 
 /**
@@ -74,7 +75,7 @@ export function reconnaitreCommande(texte: string): Commande | null {
 
   if (/^(ou (est ce que )?j en suis|j en suis ou|ou en suis je|(quelle est |montre |donne |voir |dis )?(moi )?(ma progression|mon avancement)|qu est ce qu il me reste( a faire)?)$/.test(p)) return { action: 'ou_j_en_suis' };
 
-  const verbeAller = '(ouvre|ouvrir|ouvres|ouvrez|va|aller|vas|allez|allons|emmene moi|amene moi|montre moi|montre|montrez moi|montrez|affiche|affiche moi|affichez|passe|passez|passons|passe a|je vais|mets|met|mettez)';
+  const verbeAller = '(ouvre moi|ouvrez moi|ouvre nous|ouvre|ouvrir|ouvres|ouvrez|va|aller|vas|allez|allons|emmene moi|amene moi|montre moi|montre|montrez moi|montrez|affiche|affiche moi|affichez|passe|passez|passons|passe a|je vais|mets|met|mettez)';
   const sem = new RegExp(`^${verbeAller}( (a|dans|sur|en))?( la| le)? (semaine|lecon|cours|module) (.+)$`).exec(p)
     ?? /^(la )?(semaine|lecon) (.+)$/.exec(p);
   if (sem) {

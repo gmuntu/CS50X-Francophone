@@ -74,7 +74,7 @@ export default function VoiceTutor({ moduleId, onActive, context: given, systemP
     arreter: () => liveRef.current?.stop(),
     envoyerTexte: (t) => liveRef.current?.envoyerTexte(t) ?? false,
   }), []);
-  const { status, error, start, stop, envoyerTexte } = useGeminiLive(context, systemPrompt, { surCommande });
+  const { status, error, start, stop, envoyerTexte, entendu } = useGeminiLive(context, systemPrompt, { surCommande });
   liveRef.current = { stop, envoyerTexte };
 
   // Socrate hors ligne : 'en-ligne' (Gemini Live), 'local' (ordinateur SavoirIA), 'pause'
@@ -141,6 +141,10 @@ export default function VoiceTutor({ moduleId, onActive, context: given, systemP
       </div>
       <p className="text-xs text-muted-foreground">
         {error ?? hint ?? 'Conversation vocale en direct. Parlez naturellement, vous pouvez interrompre Socrate.'}
+      </p>
+      {entendu && <p className="text-xs"><span className="font-bold">Toi :</span> {entendu}</p>}
+      <p className="text-xs text-muted-foreground">
+        Tu peux aussi lui dire : « ouvre la semaine 3 », « Salle d&apos;étude », « lance la vidéo », « reprends », « où j&apos;en suis ? ».
       </p>
     </div>
   );
