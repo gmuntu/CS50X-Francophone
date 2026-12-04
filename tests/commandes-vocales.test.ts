@@ -13,6 +13,13 @@ describe('Commandes vocales : reconnues par les mots', () => {
     expect(reconnaitreCommande('Ouvre la semaine 7½')).toEqual({ action: 'ouvrir_semaine', semaine: '7½' });
     expect(reconnaitreCommande('Semaine zéro')).toEqual({ action: 'ouvrir_semaine', semaine: '0' });
     expect(reconnaitreCommande('Ouvre le bonus')).toEqual({ action: 'ouvrir_semaine', semaine: 'bonus' });
+    // Autres façons de le dire (essai réel sur le Chromebook : la page ne changeait pas)
+    for (const t of ['Ouvrez la semaine 2.', 'Allez à la semaine 2', 'Ouvre la semaine numéro 2.', 'Ouvre la deuxième semaine.',
+      'La deuxième semaine', 'Ouvre la 2e semaine', 'Ouvre la semaine de.', 'Montrez-moi la semaine 2'])
+      expect(reconnaitreCommande(t), t).toEqual({ action: 'ouvrir_semaine', semaine: '2' });
+    expect(reconnaitreCommande('Ouvre la première semaine')).toEqual({ action: 'ouvrir_semaine', semaine: '1' });
+    expect(reconnaitreCommande('Ouvre la semaine de Noël')).toBeNull();
+    expect(reconnaitreCommande('La deuxième semaine était difficile')).toBeNull();
   });
 
   it('les autres commandes de l’élève', () => {

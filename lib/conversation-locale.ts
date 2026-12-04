@@ -221,7 +221,8 @@ export function creerConversation(o: OptionsConversation) {
     }
     // Une commande (« ouvre la semaine 3 », « lis-moi cette page ») n'entre pas dans la mémoire de Socrate.
     if (o.suivi && !resultat?.commande) historique = memoriser(historique, question, reponse);
-    if (monTour !== tour) return;     // interrompu : l'écoute a déjà repris, ou la conversation est terminée
+    // Interrompu : l'écoute a déjà repris, ou la conversation est terminée. Une page demandée s'ouvre quand même.
+    if (monTour !== tour) { if (resultat?.changerDePage) { try { resultat.apres?.(); } catch {} } return; }
     finirVeille();
     try { resultat?.apres?.(); } catch {}
     if (resultat?.finir) { finir(); return; }
