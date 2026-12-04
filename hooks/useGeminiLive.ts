@@ -84,8 +84,9 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
   const sourcesRef = useRef<AudioBufferSourceNode[]>([]);
   // Commandes vocales : ce que l'élève a dit pendant le tour en cours (transcription de Gemini).
   const tourEleveRef = useRef('');
-  const reponseCommenceeRef = useRef(false);
+  const dernierMotRef = useRef(0);
   const commandeFaiteRef = useRef(false);
+  const verifierRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const stopPlayback = useCallback(() => {
     sourcesRef.current.forEach((s) => { try { s.stop(); } catch {} });
@@ -94,6 +95,7 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
   }, []);
 
   const stop = useCallback(() => {
+    if (verifierRef.current) { clearTimeout(verifierRef.current); verifierRef.current = null; }
     if (limiteRef.current) { clearTimeout(limiteRef.current); limiteRef.current = null; }
     try { wsRef.current?.close(); } catch {}
     wsRef.current = null;
@@ -226,16 +228,25 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
           }
           const sc = msg.serverContent;
           if (sc?.interrupted) { stopPlayback(); setStatus('listening'); }
-          // Commande vocale : vérifiée quand l'élève a fini de parler (Gemini commence à répondre), avec
-          // tout ce qui a été transcrit de sa phrase, y compris les mots transcrits un peu en retard.
+          // Commande vocale : la phrase de l'élève (transcrite par Gemini, mot par mot) est vérifiée 0,5 s
+          // après le dernier mot reçu, et dès que Gemini commence à répondre. La transcription peut arriver
+          // après la réponse de Gemini : on ne dépend donc pas de l'ordre des messages. 2 s sans mot = nouvelle phrase.
           if (opts.surCommande) {
-            if (sc?.inputTranscription?.text) tourEleveRef.current += sc.inputTranscription.text;
-            if (sc?.modelTurn) reponseCommenceeRef.current = true;
-            if (reponseCommenceeRef.current && !commandeFaiteRef.current && tourEleveRef.current.trim()
-              && (sc?.inputTranscription?.text || sc?.modelTurn) && opts.surCommande(tourEleveRef.current)) {
-              commandeFaiteRef.current = true;
-              stopPlayback();
+            const verifier = () => {
+              if (verifierRef.current) { clearTimeout(verifierRef.current); verifierRef.current = null; }
+              if (commandeFaiteRef.current || !tourEleveRef.current.trim() || !wsRef.current) return;
+              if (opts.surCommande?.(tourEleveRef.current)) { commandeFaiteRef.current = true; tourEleveRef.current = ''; stopPlayback(); }
+            };
+            const mot = sc?.inputTranscription?.text;
+            if (mot) {
+              const maintenant = Date.now();
+              if (maintenant - dernierMotRef.current > 2000) { tourEleveRef.current = ''; commandeFaiteRef.current = false; }
+              dernierMotRef.current = maintenant;
+              tourEleveRef.current += mot;
+              if (verifierRef.current) clearTimeout(verifierRef.current);
+              verifierRef.current = setTimeout(verifier, 500);
             }
+            if (sc?.modelTurn && tourEleveRef.current.trim()) verifier();
           }
           if (opts.transcript) {
             if (sc?.inputTranscription?.text) addLine('eleve', sc.inputTranscription.text);
@@ -244,7 +255,7 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
           for (const p of sc?.modelTurn?.parts ?? []) {
             if (p?.inlineData?.data && !commandeFaiteRef.current) playChunk(p.inlineData.data);
           }
-          if (sc?.turnComplete || sc?.interrupted) { tourEleveRef.current = ''; reponseCommenceeRef.current = false; commandeFaiteRef.current = false; }
+          if (sc?.turnComplete) commandeFaiteRef.current = false;
         } catch (e) {
           console.warn('Gemini Live message ignoré', e);
         }
