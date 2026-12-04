@@ -1,0 +1,165 @@
+// Carnet de Socrate (« second cerveau » de l'élève), côté serveur.
+// - Notes : seulement ce que l'élève a demandé à Socrate de retenir (« retiens que… »). 20 au plus.
+// - Résumé : 5 lignes au plus, relues par Socrate au début de chaque échange. La progression et les quiz
+//   sont lus à la source (jamais recopiés) : ils restent exacts, et « oublie » ne peut pas les effacer.
+// Les notes sont écrites par l'élève : dans la consigne, elles sont présentées comme des données.
+import { prisma } from '@/lib/prisma';
+import { CS50_PROGRAMME, numeroModule } from '@/config/course-modules';
+import { IA_SLUG, IA_WEEKS } from '@/lib/courses/ia-essentiels';
+import { passedWeeks } from '@/lib/courses/progress';
+import { RESUME_MAX } from '@/lib/carnet-texte';
+
+export { blocCarnet, RESUME_MAX } from '@/lib/carnet-texte';
+
+export type Note = { texte: string; date: string };
+
+export const NOTES_MAX = 20;
+export const NOTE_MAX = 200;
+
+/** Texte d'une note : une ligne, sans caractères de contrôle, 200 caractères au plus. */
+export function nettoyerNote(texte: unknown): string {
+  return String(texte ?? '')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, NOTE_MAX);
+}
+
+/** Liste de notes valide (données venant de la base, d'un poste ou du site). */
+export function notesValides(brut: unknown): Note[] {
+  if (!Array.isArray(brut)) return [];
+  const out: Note[] = [];
+  for (const n of brut) {
+    const texte = nettoyerNote((n as any)?.texte);
+    const d = new Date(String((n as any)?.date ?? ''));
+    if (texte) out.push({ texte, date: Number.isNaN(d.getTime()) ? new Date(0).toISOString() : d.toISOString() });
+  }
+  return out.slice(-NOTES_MAX);
+}
+
+export async function lireNotes(userId: string): Promise<Note[]> {
+  const c = await prisma.carnetEleve.findUnique({ where: { userId }, select: { notes: true } }).catch(() => null);
+  return notesValides(c?.notes);
+}
+
+async function ecrireNotes(userId: string, notes: Note[]) {
+  const data = { notes: notes.slice(-NOTES_MAX) as any, modifieLe: new Date() };
+  await prisma.carnetEleve.upsert({ where: { userId }, update: data, create: { userId, ...data } });
+}
+
+/** « Retiens que… » : ajoute une note (la plus ancienne part au-delà de 20). */
+export async function ajouterNote(userId: string, texte: unknown): Promise<Note | null> {
+  const t = nettoyerNote(texte);
+  if (!t) return null;
+  const note = { texte: t, date: new Date().toISOString() };
+  await ecrireNotes(userId, [...(await lireNotes(userId)), note]);
+  return note;
+}
+
+/** « Oublie ça » : retire la dernière note. Renvoie la note oubliée, ou null s'il n'y en avait pas. */
+export async function oublierDerniere(userId: string): Promise<Note | null> {
+  const notes = await lireNotes(userId);
+  const derniere = notes.pop() ?? null;
+  if (derniere) await ecrireNotes(userId, notes);
+  return derniere;
+}
+
+/** « Oublie tout » (après confirmation) : vide les notes. Les quiz et la progression ne sont pas touchés. */
+export async function oublierTout(userId: string): Promise<number> {
+  const n = (await lireNotes(userId)).length;
+  if (n) await ecrireNotes(userId, []);
+  return n;
+}
+
+const pourcent = (x: number) => `${Math.round(x * 100)} %`;
+const semaineDe = (lessonId: number) => {
+  const m = CS50_PROGRAMME.find((x) => x.id === lessonId);
+  return m ? `semaine ${numeroModule(m)?.replace('½', ' et demie')}` : null;
+};
+
+/**
+ * Ce que Socrate sait de l'élève, en lignes courtes (5 au plus) : progression CS50, quiz réussis et
+ * difficiles, L'essentiel de l'IA, puis ses notes les plus récentes.
+ */
+export async function lignesCarnet(userId: string): Promise<{ lignes: string[]; notes: Note[] }> {
+  const [progres, essais, notes, iaReussies] = await Promise.all([
+    prisma.progress.findMany({ where: { userId }, select: { lessonId: true, status: true } }).catch(() => []),
+    prisma.quizAttempt.findMany({
+      where: { userId }, orderBy: { createdAt: 'desc' }, take: 200,
+      select: { score: true, total: true, quiz: { select: { lessonId: true } } },
+    }).catch(() => []),
+    lireNotes(userId),
+    passedWeeks(userId, IA_SLUG).catch(() => new Set<number>()),
+  ]);
+  const lignes: string[] = [];
+
+  const terminees = new Set(progres.filter((p) => p.status === 'COMPLETED').map((p) => p.lessonId));
+  const suivante = CS50_PROGRAMME.find((m) => !terminees.has(m.id));
+  if (terminees.size || essais.length) {
+    const faites = CS50_PROGRAMME.filter((m) => terminees.has(m.id)).map((m) => numeroModule(m)).filter(Boolean);
+    lignes.push(`CS50 : ${faites.length ? `semaines terminées ${faites.join(', ')}` : 'aucune semaine terminée'}${suivante ? ` ; en cours : ${semaineDe(suivante.id)} (${suivante.title.replace(/^Semaine [^:]+:\s*/, '')})` : ''}.`);
+  }
+
+  // Quiz : moyenne par semaine. 70 % et plus = réussie ; moins de 50 % = difficile.
+  const parSemaine = new Map<number, { s: number; t: number }>();
+  for (const e of essais) {
+    const id = e.quiz?.lessonId;
+    if (typeof id !== 'number' || !(e.total > 0)) continue;
+    const v = parSemaine.get(id) ?? { s: 0, t: 0 };
+    v.s += e.score; v.t += e.total;
+    parSemaine.set(id, v);
+  }
+  const reussies: string[] = [], difficiles: string[] = [];
+  for (const [id, v] of parSemaine) {
+    const nom = semaineDe(id);
+    if (!nom) continue;
+    const taux = v.s / v.t;
+    if (taux >= 0.7) reussies.push(nom);
+    else if (taux < 0.5) difficiles.push(`${nom} (${pourcent(taux)})`);
+  }
+  if (reussies.length || difficiles.length) {
+    lignes.push([reussies.length ? `Quiz réussis : ${reussies.join(', ')}` : '', difficiles.length ? `quiz difficiles : ${difficiles.join(', ')}` : '']
+      .filter(Boolean).join(' ; ') + '.');
+  }
+
+  if (iaReussies.size) {
+    const semaines = IA_WEEKS.filter((w) => w.ready);
+    lignes.push(`L'essentiel de l'IA : ${iaReussies.size} semaine${iaReussies.size > 1 ? 's' : ''} réussie${iaReussies.size > 1 ? 's' : ''} sur ${semaines.length}.`);
+  }
+
+  // Notes de l'élève : les plus récentes, dans la place qui reste (5 lignes au total).
+  const place = 5 - lignes.length;
+  const recentes = notes.slice(-Math.max(1, Math.min(2, place)));
+  if (recentes.length) lignes.push(`Notes de l'élève : ${recentes.map((n) => `« ${n.texte} »`).join(' ; ')}.`);
+  return { lignes: lignes.slice(0, 5), notes };
+}
+
+/** Bloc ajouté à la consigne de Socrate (vide si le carnet ne contient rien). */
+export async function resumeCarnet(userId: string | undefined | null): Promise<string> {
+  if (!userId) return '';
+  const { lignes } = await lignesCarnet(userId).catch(() => ({ lignes: [] as string[] }));
+  return lignes.join('\n').slice(0, RESUME_MAX);
+}
+
+/** « Qu'est-ce que tu sais de moi ? » : phrase à dire à voix haute. */
+export async function phraseCarnet(userId: string): Promise<string> {
+  const { lignes, notes } = await lignesCarnet(userId);
+  const sansNotes = lignes.filter((l) => !l.startsWith("Notes de l'élève"));
+  const morceaux = [...sansNotes];
+  if (notes.length) morceaux.push(`Tu m'as demandé de retenir : ${notes.slice(-5).map((n) => n.texte).join(' ; ')}.`);
+  if (!morceaux.length) return "Je ne sais encore presque rien de toi. Dis-moi « retiens que… » pour que je note quelque chose.";
+  return `Voici ce que je sais de toi. ${morceaux.join(' ')} Tu peux me dire « oublie ça » pour effacer ta dernière note.`;
+}
+
+
+/**
+ * Synchronisation (site central) : carnet reçu d'un ordinateur d'école. Gardé seulement s'il est plus récent
+ * que celui du site. Renvoie vrai s'il a été enregistré. L'appelant vérifie l'élève et la date.
+ */
+export async function recevoirCarnet(userId: string, notesRecues: unknown, modifieLe: Date): Promise<boolean> {
+  const avant = await prisma.carnetEleve.findUnique({ where: { userId }, select: { modifieLe: true } });
+  if (avant && avant.modifieLe.getTime() >= modifieLe.getTime()) return false;
+  const data = { notes: notesValides(notesRecues) as any, modifieLe };
+  await prisma.carnetEleve.upsert({ where: { userId }, update: data, create: { userId, ...data } });
+  return true;
+}

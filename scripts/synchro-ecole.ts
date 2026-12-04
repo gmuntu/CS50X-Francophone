@@ -2,6 +2,7 @@
 // Lancé sur le poste (savoiria-synchro, toutes les 15 min) quand Internet est là :
 //   1. ENVOI : quiz et semaines réussies des élèves de l'école, faits sur ce poste ;
 //   2. RÉCEPTION : comptes des élèves de l'école (mot de passe chiffré) et leur progression en ligne.
+// Le carnet de Socrate de chaque élève voyage dans les deux sens : la version la plus récente gagne.
 // Les identifiants des quiz diffèrent entre le poste et le site : on les repère par leçon + jour,
 // et les réponses par numéro de question.
 import { PrismaClient } from '@prisma/client';
@@ -65,14 +66,19 @@ async function envoyer(etat: Etat): Promise<number> {
     select: { userId: true, courseSlug: true, week: true, bestScore: true, passedAt: true },
   });
 
-  const n = Math.max(quizAttempts.length, courseProgress.length);
+  const carnets = (await prisma.carnetEleve.findMany({
+    where: { userId: { in: eleves }, modifieLe: { gt: depuis } },
+    select: { userId: true, notes: true, modifieLe: true },
+  })).map((c) => ({ userId: c.userId, notes: c.notes, modifieLe: c.modifieLe.toISOString() }));
+
+  const n = Math.max(quizAttempts.length, courseProgress.length, carnets.length);
   let refuses = 0;
   for (let i = 0; i < n; i += PAQUET) {
     const r = await appel('/api/poste/envoi', {
       method: 'POST',
-      body: JSON.stringify({ quizAttempts: quizAttempts.slice(i, i + PAQUET), courseProgress: courseProgress.slice(i, i + PAQUET) }),
+      body: JSON.stringify({ quizAttempts: quizAttempts.slice(i, i + PAQUET), courseProgress: courseProgress.slice(i, i + PAQUET), carnets: carnets.slice(i, i + PAQUET) }),
     });
-    console.log(`   envoi : ${r.quizAjoutes} quiz ajoutés, ${r.semainesMaj} semaines, ${r.refuses} refusés`);
+    console.log(`   envoi : ${r.quizAjoutes} quiz ajoutés, ${r.semainesMaj} semaines, ${r.carnetsMaj ?? 0} carnets, ${r.refuses} refusés`);
     refuses += Number(r.refuses) || 0;
   }
   return refuses;
@@ -153,6 +159,21 @@ async function recevoir(): Promise<{ institutionId: string; formations?: string[
       create: { userId: s.userId, courseSlug: s.courseSlug, week: s.week, bestScore: s.bestScore, passedAt },
     });
   }
+  // Carnets de Socrate : celui du site remplace celui du poste seulement s'il est plus récent.
+  let carnetsRecus = 0;
+  for (const c of Array.isArray(d.carnets) ? d.carnets : []) {
+    if (!recus.has(c?.userId) || !Array.isArray(c?.notes)) continue;
+    const modifieLe = new Date(c.modifieLe);
+    if (isNaN(modifieLe.getTime())) continue;
+    const avant = await prisma.carnetEleve.findUnique({ where: { userId: c.userId }, select: { modifieLe: true } });
+    if (avant && avant.modifieLe.getTime() >= modifieLe.getTime()) continue;
+    const notes = c.notes.slice(-20).flatMap((x: any) => typeof x?.texte === 'string' && x.texte.trim()
+      ? [{ texte: x.texte.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 200), date: String(x.date ?? '') }] : []);
+    await prisma.carnetEleve.upsert({ where: { userId: c.userId }, update: { notes, modifieLe }, create: { userId: c.userId, notes, modifieLe } });
+    carnetsRecus++;
+  }
+  if (carnetsRecus) console.log(`   réception : ${carnetsRecus} carnet(s) de Socrate plus récent(s) sur le site`);
+
   const formations: string[] | undefined = Array.isArray(d.formations) ? d.formations.filter((x: unknown) => typeof x === 'string') : undefined;
   console.log(`   réception : ${recus.size} élève(s) de « ${inst.name} », ${suspendus.count} suspendu(s), ${ajoutes} quiz du site`);
   if (formations) console.log(`   formations de ce poste : ${formations.join(', ')}`);

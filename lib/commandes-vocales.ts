@@ -14,9 +14,16 @@ export type Commande =
   | { action: 'ou_j_en_suis' }
   | { action: 'lire_page' }
   | { action: 'repeter' }
-  | { action: 'silence' };
+  | { action: 'silence' }
+  // Carnet de Socrate
+  | { action: 'carnet_lire' }
+  | { action: 'carnet_noter'; texte: string }
+  | { action: 'carnet_oublier' }
+  | { action: 'carnet_oublier_tout' }
+  | { action: 'confirmer' };
 
-export const ACTIONS = ['ouvrir_semaine', 'salle_etude', 'lancer_video', 'pause_video', 'reprendre', 'ou_j_en_suis', 'lire_page', 'repeter', 'silence'] as const;
+export const ACTIONS = ['ouvrir_semaine', 'salle_etude', 'lancer_video', 'pause_video', 'reprendre', 'ou_j_en_suis', 'lire_page', 'repeter', 'silence',
+  'carnet_lire', 'carnet_noter', 'carnet_oublier', 'carnet_oublier_tout', 'confirmer'] as const;
 
 /** Minuscules, sans accents ni ponctuation, espaces simples. */
 export function normaliser(texte: string): string {
@@ -61,13 +68,28 @@ const FIN_POLITESSE = / (s il te plait|s il vous plait|stp|svp|merci|maintenant|
  * Reconnaît une commande par ses mots (immédiat, sans Gemma). Les phrases longues sont des questions :
  * « dans la semaine 3, peux-tu m'expliquer le tri ? » n'ouvre rien.
  */
+// « Retiens que… » : la suite de la phrase, telle qu'elle a été dite (accents gardés), devient la note.
+const RETENIR = /^(?:(?:ok|bon|alors|euh|dis|bonjour|salut)[\s,]+)*(?:socrate[\s,]+)?(?:(?:est-ce que |est ce que )?(?:tu peux |peux-tu |peux tu )?)?(?:retiens|retenir|souviens-toi|souviens toi|rappelle-toi|rappelle toi|note|noter|garde en tête|n['’]oublie pas)(?:\s+(?:bien|aussi))?(?:\s+que\s+|\s+qu['’]|\s+de\s+|\s*:\s*|\s+)(.+)$/i;
+
 export function reconnaitreCommande(texte: string): Commande | null {
+  const retenir = RETENIR.exec(String(texte ?? '').trim());
+  if (retenir) {
+    const note = retenir[1].replace(/[\s.!?…]+$/, '').trim();
+    // « Note la semaine 3 » ou « note ça » ne sont pas des notes : il faut une vraie phrase.
+    if (note.split(/\s+/).length >= 2 && note.split(/\s+/).length <= 40) return { action: 'carnet_noter', texte: note };
+  }
   let p = normaliser(texte);
   if (!p || p.split(' ').length > 16) return null;
+  // Avant de retirer les formules de politesse (« oui » en fait partie)
+  if (/^(oui|oui (vas y|oublie tout|efface tout|je suis sur|je suis sure|confirme|c est sur)|je confirme|confirme)$/.test(p)) return { action: 'confirmer' };
   p = p.replace(POLITESSE, '');
   for (let i = 0; i < 2; i++) p = p.replace(FIN_POLITESSE, '');
   p = p.trim();
   if (!p || p.split(' ').length > 10) return null;
+
+  if (/^(qu est ce que tu sais (de|sur) moi|que sais tu (de|sur) moi|tu sais quoi (de|sur) moi|qu est ce que tu te rappelles de moi|lis (moi )?mon carnet|montre (moi )?mon carnet|(ouvre )?mon carnet|qu est ce qu il y a dans mon carnet)$/.test(p)) return { action: 'carnet_lire' };
+  if (/^(oublie|efface|supprime) (tout|toutes mes notes|tout mon carnet|mon carnet|tout ce que tu sais de moi)$|^vide mon carnet$/.test(p)) return { action: 'carnet_oublier_tout' };
+  if (/^(oublie|efface) (ca|cela|ceci|cette note|la derniere note|ma derniere note|ce que je viens de dire)$/.test(p)) return { action: 'carnet_oublier' };
 
   if (/^(stop|arrete|arretes|arrete toi|tais toi|chut|silence|attends|attend|c est bon|ca suffit)$/.test(p)) return { action: 'silence' };
 

@@ -12,6 +12,7 @@ import { creerConversation, type Conversation, type EtatConversation } from '@/l
 import { lireMode, noterMoteur } from '@/lib/choix-moteur';
 import BadgeMoteur from '@/components/moteur-ia/badge-moteur';
 import { commandeGeminiLive } from '@/lib/commandes-navigateur';
+import { blocCarnet } from '@/lib/carnet-texte';
 
 /**
  * Ordinateur d'école, mode Auto ou Gemini : Gemini Live est-il possible ? (jeton demandé au site en ligne
@@ -74,7 +75,14 @@ export default function VoiceTutor({ moduleId, onActive, context: given, systemP
     arreter: () => liveRef.current?.stop(),
     envoyerTexte: (t) => liveRef.current?.envoyerTexte(t) ?? false,
   }), []);
-  const { status, error, start, stop, envoyerTexte, entendu } = useGeminiLive(context, systemPrompt, { surCommande });
+  // Carnet de l'élève (progression, quiz, ses notes) : relu au début de chaque conversation en direct.
+  const [carnet, setCarnet] = useState('');
+  useEffect(() => {
+    let vivant = true;
+    fetch('/api/carnet', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (vivant) setCarnet(String(d?.resume ?? '')); }).catch(() => {});
+    return () => { vivant = false; };
+  }, [moduleId]);
+  const { status, error, start, stop, envoyerTexte, entendu } = useGeminiLive(`${context}${blocCarnet(carnet)}`, systemPrompt, { surCommande });
   liveRef.current = { stop, envoyerTexte };
 
   // Socrate hors ligne : 'en-ligne' (Gemini Live), 'local' (ordinateur SavoirIA), 'pause'
@@ -144,7 +152,7 @@ export default function VoiceTutor({ moduleId, onActive, context: given, systemP
       </p>
       {entendu && <p className="text-xs"><span className="font-bold">Toi :</span> {entendu}</p>}
       <p className="text-xs text-muted-foreground">
-        Tu peux aussi lui dire : « ouvre la semaine 3 », « Salle d&apos;étude », « lance la vidéo », « reprends », « où j&apos;en suis ? ».
+        Tu peux aussi lui dire : « ouvre la semaine 3 », « Salle d&apos;étude », « lance la vidéo », « reprends », « où j&apos;en suis ? », « retiens que… », « qu&apos;est-ce que tu sais de moi ? ».
       </p>
     </div>
   );
@@ -230,7 +238,7 @@ function SocrateLocal({ mode, context, moduleId, onActive, bureau, liveEchoue }:
       </p>
       {ORDINATEUR_LOCAL && (
         <p className="text-xs text-muted-foreground">
-          Tu peux aussi lui dire : « ouvre la semaine 3 », « Salle d&apos;étude », « lance la vidéo », « reprends », « où j&apos;en suis ? », « lis-moi cette page », « répète ».
+          Tu peux aussi lui dire : « ouvre la semaine 3 », « Salle d&apos;étude », « lance la vidéo », « reprends », « où j&apos;en suis ? », « retiens que… », « qu&apos;est-ce que tu sais de moi ? ». « lis-moi cette page », « répète », « retiens que… », « qu&apos;est-ce que tu sais de moi ? ».
         </p>
       )}
     </div>

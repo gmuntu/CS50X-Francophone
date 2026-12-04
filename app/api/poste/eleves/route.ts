@@ -36,7 +36,7 @@ export async function GET(req: Request) {
   const ids = eleves.map((u) => u.id);
   const depuisUnAn = new Date(Date.now() - 365 * 86_400_000);
 
-  const [tentatives, semaines] = await Promise.all([
+  const [tentatives, semaines, carnets] = await Promise.all([
     ids.length
       ? prisma.quizAttempt.findMany({
           where: { userId: { in: ids }, createdAt: { gt: depuisUnAn } },
@@ -51,6 +51,10 @@ export async function GET(req: Request) {
           where: { userId: { in: ids } },
           select: { userId: true, courseSlug: true, week: true, bestScore: true, passedAt: true },
         })
+      : [],
+    // Carnet de Socrate de chaque élève : le poste garde la version la plus récente.
+    ids.length
+      ? prisma.carnetEleve.findMany({ where: { userId: { in: ids } }, select: { userId: true, notes: true, modifieLe: true } })
       : [],
   ]);
 
@@ -75,5 +79,6 @@ export async function GET(req: Request) {
     eleves,
     quizAttempts,
     courseProgress: semaines,
+    carnets,
   });
 }

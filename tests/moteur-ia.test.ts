@@ -26,6 +26,8 @@ vi.mock('@/lib/tuteur-contexte', () => ({
 }));
 vi.mock('@/lib/acces-formation', () => ({ refusSiPasInscrit: async () => null }));
 
+// Carnet de l'élève : vide ici (testé dans tests/carnet.test.ts).
+vi.mock('@/lib/carnet', () => ({ resumeCarnet: async () => '' }));
 import { POST as tuteur } from '@/app/api/tutor/route';
 import { POST as posteTuteur } from '@/app/api/poste/tuteur/route';
 import { GET as posteLiveVerifie, POST as posteLive } from '@/app/api/poste/live-token/route';

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { datePlausible, elevesDeLEcole, MAX_LIGNES, noter, posteDeLaRequete } from '@/lib/poste-ecole';
 import { IA_PASS_SCORE, IA_SLUG, IA_WEEKS } from '@/lib/courses/ia-essentiels';
+import { recevoirCarnet } from '@/lib/carnet';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,8 @@ const SEMAINES_IA = new Set(IA_WEEKS.map((w) => w.n));
 /**
  * Un ordinateur d'école envoie ce que ses élèves ont fait sans Internet :
  * - les quiz CS50x (la note est RECALCULÉE ici, avec les bonnes réponses du site central) ;
- * - les semaines des formations SavoirIA (meilleur score, date de réussite).
+ * - les semaines des formations SavoirIA (meilleur score, date de réussite) ;
+ * - le carnet de Socrate de chaque élève (gardé seulement s'il est plus récent que celui du site).
  * Seuls les élèves de l'école du poste sont acceptés. Envoi idempotent : renvoyer la même chose ne double rien.
  */
 export async function POST(req: Request) {
@@ -22,7 +24,8 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   const quiz: any[] = Array.isArray(body?.quizAttempts) ? body.quizAttempts : [];
   const semaines: any[] = Array.isArray(body?.courseProgress) ? body.courseProgress : [];
-  if (quiz.length > MAX_LIGNES || semaines.length > MAX_LIGNES) {
+  const carnets: any[] = Array.isArray(body?.carnets) ? body.carnets : [];
+  if (quiz.length > MAX_LIGNES || semaines.length > MAX_LIGNES || carnets.length > MAX_LIGNES) {
     return NextResponse.json({ error: `Au plus ${MAX_LIGNES} lignes par envoi` }, { status: 413 });
   }
 
@@ -91,6 +94,14 @@ export async function POST(req: Request) {
     semainesMaj++;
   }
 
+  // --- Carnet de Socrate : la version la plus récente gagne (seulement les élèves de l'école) ---
+  let carnetsMaj = 0;
+  for (const c of carnets) {
+    const date = datePlausible(c?.modifieLe);
+    if (!eleves.has(c?.userId) || !date || !Array.isArray(c?.notes)) { refuses++; continue; }
+    if (await recevoirCarnet(c.userId, c.notes, date)) carnetsMaj++;
+  }
+
   await prisma.posteEcole.update({ where: { id: poste.id }, data: { derniereSynchro: new Date() } });
-  return NextResponse.json({ quizAjoutes, quizRecus: aCreer.length, semainesMaj, refuses });
+  return NextResponse.json({ quizAjoutes, quizRecus: aCreer.length, semainesMaj, carnetsMaj, refuses });
 }

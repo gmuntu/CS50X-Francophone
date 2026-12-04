@@ -20,8 +20,7 @@ import { sanitizeForVoice } from '@/lib/voix-texte';
 import { formulesLisibles } from '@/lib/formules';
 import { envoyerTuteur, messageErreurTuteur } from '@/lib/choix-moteur';
 import BadgeMoteur from '@/components/moteur-ia/badge-moteur';
-import { reconnaitreCommande } from '@/lib/commandes-vocales';
-import { executerCommande } from '@/lib/commandes-navigateur';
+import { executerCommande, reconnaitreIci } from '@/lib/commandes-navigateur';
 
 type DayType = 'MONDAY' | 'WEDNESDAY' | 'FRIDAY';
 
@@ -613,7 +612,7 @@ export default function CourseAssistant({ moduleConfig, audioScripts, quizzes }:
    * que « Demande au prof », seulement pour une phrase dite au micro. Renvoie vrai si c'était une commande.
    */
   const commandeVocale = async (texte: string, base: Message[]): Promise<boolean> => {
-    const c = reconnaitreCommande(texte);
+    const c = reconnaitreIci(texte);
     if (!c) return false;
     if (c.action === 'silence') { stopAllSpeech(); setSpeakingIdx(null); return true; }
     const phrases: string[] = [];
