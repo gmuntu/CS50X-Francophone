@@ -24,7 +24,7 @@ sudo chown "$USER" "$DEST/site.tar.gz"
 VERSION="$(sudo -u savoiria git -C "$SITE" describe --tags --always 2>/dev/null || echo inconnue) ($(sudo -u savoiria git -C "$SITE" log -1 --format=%cs 2>/dev/null))"
 
 echo "==> Vidéos"
-rsync -a --size-only /opt/savoiria/videos/ "$DEST/videos/"
+for F in /opt/savoiria/videos/*; do B=$(basename -- "$F"); [ -f "$DEST/videos/$B" ] && [ "$(stat -c %s -- "$F")" = "$(stat -c %s -- "$DEST/videos/$B")" ] || cp -- "$F" "$DEST/videos/$B"; done
 
 echo "==> Gemma e2b (en morceaux de 3,9 Go)"
 if ! ls "$DEST"/gemma4-e2b.tar.part* >/dev/null 2>&1; then
