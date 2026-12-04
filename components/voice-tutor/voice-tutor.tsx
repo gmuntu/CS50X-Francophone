@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Loader2, Volume2, AlertTriangle } from 'lucide-react';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 
@@ -11,6 +11,7 @@ import { detecterMode, demanderSocrateLocal, demanderSocrateSite, prechaufferTut
 import { creerConversation, type Conversation, type EtatConversation } from '@/lib/conversation-locale';
 import { lireMode, noterMoteur } from '@/lib/choix-moteur';
 import BadgeMoteur from '@/components/moteur-ia/badge-moteur';
+import { commandeGeminiLive } from '@/lib/commandes-navigateur';
 
 /**
  * Ordinateur d'école, mode Auto ou Gemini : Gemini Live est-il possible ? (jeton demandé au site en ligne
@@ -67,7 +68,14 @@ export default function VoiceTutor({ moduleId, onActive, context: given, systemP
     return () => { alive = false; };
   }, [moduleId, given]);
 
-  const { status, error, start, stop } = useGeminiLive(context, systemPrompt);
+  // Commandes vocales aussi en ligne (« ouvre la semaine 2 ») : même liste fermée qu'hors ligne.
+  const liveRef = useRef<{ stop: () => void; envoyerTexte: (t: string) => boolean } | null>(null);
+  const surCommande = useCallback((texte: string) => commandeGeminiLive(texte, {
+    arreter: () => liveRef.current?.stop(),
+    envoyerTexte: (t) => liveRef.current?.envoyerTexte(t) ?? false,
+  }), []);
+  const { status, error, start, stop, envoyerTexte } = useGeminiLive(context, systemPrompt, { surCommande });
+  liveRef.current = { stop, envoyerTexte };
 
   // Socrate hors ligne : 'en-ligne' (Gemini Live), 'local' (ordinateur SavoirIA), 'pause'
   // Sur l'ordinateur SavoirIA : tour par tour sur l'ordinateur (Whisper + IA + voix locale) par défaut ;

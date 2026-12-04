@@ -52,7 +52,12 @@ function pcm16ToFloat(b64: string) {
 
 export type TranscriptLine = { who: 'eleve' | 'socrate'; text: string };
 
-export function useGeminiLive(lessonContext: string, systemPrompt: string = SYSTEM_PROMPT, opts: { transcript?: boolean; opening?: string; onStream?: (s: MediaStream) => void; maxMinutes?: number } = {}) {
+export function useGeminiLive(lessonContext: string, systemPrompt: string = SYSTEM_PROMPT, opts: {
+  transcript?: boolean; opening?: string; onStream?: (s: MediaStream) => void; maxMinutes?: number;
+  /** Commandes vocales (« ouvre la semaine 2 ») : reçoit ce que l'élève a dit pendant le tour. Renvoie vrai
+   *  si c'est une commande prise en charge : la réponse de Gemini à cette phrase n'est alors pas jouée. */
+  surCommande?: (texteEleve: string) => boolean;
+} = {}) {
   const [status, setStatus] = useState<LiveStatus>('idle');
   // Transcription écrite de la conversation (défense orale) : texte seulement, aucun audio conservé.
   const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
@@ -77,6 +82,10 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
   const streamRef = useRef<MediaStream | null>(null);
   const nextTimeRef = useRef(0);
   const sourcesRef = useRef<AudioBufferSourceNode[]>([]);
+  // Commandes vocales : ce que l'élève a dit pendant le tour en cours (transcription de Gemini).
+  const tourEleveRef = useRef('');
+  const reponseCommenceeRef = useRef(false);
+  const commandeFaiteRef = useRef(false);
 
   const stopPlayback = useCallback(() => {
     sourcesRef.current.forEach((s) => { try { s.stop(); } catch {} });
@@ -178,7 +187,7 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
               responseModalities: ['AUDIO'],
               speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } } },
             },
-            ...(opts.transcript ? { inputAudioTranscription: {}, outputAudioTranscription: {} } : {}),
+            ...(opts.transcript ? { inputAudioTranscription: {}, outputAudioTranscription: {} } : opts.surCommande ? { inputAudioTranscription: {} } : {}),
             systemInstruction: {
               parts: [{ text: `${systemPrompt}\n\n--- CONTENU DE LA LEÇON ---\n${lessonContext || '(résumé non disponible)'}` }],
             },
@@ -217,13 +226,25 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
           }
           const sc = msg.serverContent;
           if (sc?.interrupted) { stopPlayback(); setStatus('listening'); }
+          // Commande vocale : vérifiée quand l'élève a fini de parler (Gemini commence à répondre), avec
+          // tout ce qui a été transcrit de sa phrase, y compris les mots transcrits un peu en retard.
+          if (opts.surCommande) {
+            if (sc?.inputTranscription?.text) tourEleveRef.current += sc.inputTranscription.text;
+            if (sc?.modelTurn) reponseCommenceeRef.current = true;
+            if (reponseCommenceeRef.current && !commandeFaiteRef.current && tourEleveRef.current.trim()
+              && (sc?.inputTranscription?.text || sc?.modelTurn) && opts.surCommande(tourEleveRef.current)) {
+              commandeFaiteRef.current = true;
+              stopPlayback();
+            }
+          }
           if (opts.transcript) {
             if (sc?.inputTranscription?.text) addLine('eleve', sc.inputTranscription.text);
             if (sc?.outputTranscription?.text) addLine('socrate', sc.outputTranscription.text);
           }
           for (const p of sc?.modelTurn?.parts ?? []) {
-            if (p?.inlineData?.data) playChunk(p.inlineData.data);
+            if (p?.inlineData?.data && !commandeFaiteRef.current) playChunk(p.inlineData.data);
           }
+          if (sc?.turnComplete || sc?.interrupted) { tourEleveRef.current = ''; reponseCommenceeRef.current = false; commandeFaiteRef.current = false; }
         } catch (e) {
           console.warn('Gemini Live message ignoré', e);
         }
@@ -240,7 +261,7 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
       console.error('useGeminiLive', e);
       fail('Le tuteur vocal a rencontré un problème.');
     }
-  }, [fail, lessonContext, systemPrompt, playChunk, stop, stopPlayback, opts.transcript, opts.opening, opts.onStream, opts.maxMinutes, addLine]);
+  }, [fail, lessonContext, systemPrompt, playChunk, stop, stopPlayback, opts.transcript, opts.opening, opts.onStream, opts.maxMinutes, opts.surCommande, addLine]);
 
   /** Envoie un texte pendant la conversation (consigne, nouvelle notion au tableau). reponse=false : simple contexte. */
   const envoyerTexte = useCallback((texte: string, reponse = true) => {
