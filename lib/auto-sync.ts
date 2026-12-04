@@ -25,6 +25,9 @@ export interface EtatSync {
   fait: number;           // éléments terminés
   total: number;          // éléments à traiter
   derniere?: string;      // date ISO de la dernière synchronisation complète
+  dernierePages?: string; // date ISO du dernier enregistrement des pages (sans les podcasts)
+  /** Semaines à avoir sur l'appareil, par formation de l'élève (connu après une synchronisation). */
+  attendu?: Record<string, number>;
   erreur?: string;
 }
 
@@ -40,7 +43,7 @@ const PAGE_A_JOUR_MS = 7 * 24 * 60 * 60 * 1000; // semaine aux quiz inchangés :
 
 let etat: EtatSync = { enCours: false, enPause: false, etape: '', fait: 0, total: 0 };
 
-interface Memoire { derniere?: string; dernierePages?: string; enPause?: boolean }
+interface Memoire { derniere?: string; dernierePages?: string; enPause?: boolean; attendu?: Record<string, number> }
 function lireMemoire(): Memoire {
   try { return JSON.parse(localStorage.getItem(CLE) || '{}'); } catch { return {}; }
 }
@@ -54,7 +57,7 @@ function publier(p: Partial<EtatSync>) {
 
 export function etatSync(): EtatSync {
   const m = typeof window === 'undefined' ? {} : lireMemoire();
-  return { ...etat, derniere: m.derniere, enPause: !!m.enPause };
+  return { ...etat, derniere: m.derniere, dernierePages: m.dernierePages, attendu: m.attendu, enPause: !!m.enPause };
 }
 
 /** Connexion mobile (données payantes) : on évite les gros téléchargements automatiques. */
@@ -86,7 +89,11 @@ export function mettreEnPause(pause: boolean) {
  * auto = true : seulement si en ligne, pas en pause, pas sur données mobiles et pas faite récemment.
  */
 export async function synchroniser(auto = false): Promise<void> {
-  if (etat.enCours || typeof window === 'undefined' || !navigator.onLine || !offlineSupported()) return;
+  if (etat.enCours || typeof window === 'undefined' || !navigator.onLine) return;
+  if (!offlineSupported()) {
+    if (!auto) publier({ erreur: "Ce navigateur ne peut pas garder les cours sans Internet. Essaie avec Chrome ou installe l'application." });
+    return;
+  }
   const m = lireMemoire();
   const recent = (iso: string | undefined, ms: number) => !!iso && Date.now() - new Date(iso).getTime() < ms;
   let sansAudio = false;
@@ -120,7 +127,10 @@ export async function synchroniser(auto = false): Promise<void> {
       return;
     }
     const reponse = ri?.ok ? await ri.json().catch(() => null) : null;
-    if (!Array.isArray(reponse?.inscriptions)) { publier({ enCours: false, etape: '' }); return; }
+    if (!Array.isArray(reponse?.inscriptions)) {
+      publier({ enCours: false, etape: '', erreur: auto ? undefined : 'Impossible de connaître tes formations pour le moment. Réessaie dans un instant.' });
+      return;
+    }
     const mesFormations = reponse.personnel
       ? FORMATIONS.map((x) => x.slug as string).slice(0, FORMATIONS_PAR_POSTE_MAX)
       : formationsAInstaller(reponse.inscriptions);
@@ -131,6 +141,7 @@ export async function synchroniser(auto = false): Promise<void> {
 
     // Ce qu'il faut avoir sur l'appareil
     const aFaire: { formation: string; lecon: { id: number; title: string; path: string; audio: string[]; version?: string } }[] = [];
+    const attendu: Record<string, number> = {};
     for (const f of FORMATIONS.filter((x) => mesFormations.includes(x.slug))) {
       const r = await fetch(`/api/offline/manifest?course=${f.slug}`, { cache: 'no-store' }).catch(() => null);
       if (!r || r.status === 401) {
@@ -140,6 +151,7 @@ export async function synchroniser(auto = false): Promise<void> {
       if (!r.ok) continue;
       const { lessons } = await r.json();
       for (const l of lessons ?? []) aFaire.push({ formation: f.titre, lecon: l });
+      attendu[f.slug] = (lessons ?? []).length;
     }
 
     // Les pages « outils » de l'application, pour qu'elles s'ouvrent aussi sans Internet
@@ -165,11 +177,11 @@ export async function synchroniser(auto = false): Promise<void> {
     if (effacementsFaits() !== depart) { publier({ enCours: false, etape: '' }); return; }
     const maintenant = new Date().toISOString();
     if (sansAudio) {
-      ecrireMemoire({ dernierePages: maintenant });
-      publier({ enCours: false, etape: 'Pages à jour (podcasts au prochain Wi-Fi ou sur demande)', fait: aFaire.length });
+      ecrireMemoire({ dernierePages: maintenant, attendu });
+      publier({ enCours: false, etape: 'Pages à jour (podcasts au prochain Wi-Fi ou sur demande)', fait: aFaire.length, dernierePages: maintenant, attendu });
     } else {
-      ecrireMemoire({ derniere: maintenant, dernierePages: maintenant });
-      publier({ enCours: false, etape: 'À jour', fait: aFaire.length, derniere: maintenant });
+      ecrireMemoire({ derniere: maintenant, dernierePages: maintenant, attendu });
+      publier({ enCours: false, etape: 'À jour', fait: aFaire.length, derniere: maintenant, dernierePages: maintenant, attendu });
     }
   } catch {
     publier({ enCours: false, etape: '', erreur: 'La synchronisation a échoué. Elle reprendra au prochain Wi-Fi.' });

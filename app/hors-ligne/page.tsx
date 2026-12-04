@@ -5,14 +5,12 @@ import { useSession } from 'next-auth/react';
 import { WifiOff, Wifi, RefreshCw, GraduationCap, BookOpen, HardDrive, Pause, Play, CheckCircle2, Clock } from 'lucide-react';
 import { type SavedLesson } from '@/lib/offline';
 import { pendingCount, SYNC_EVENT } from '@/lib/sync-queue';
-import { socrateLocalDisponible } from '@/lib/socrate-local';
+import { socrateLocalDisponible, ORDINATEUR_LOCAL } from '@/lib/socrate-local';
 import {
   synchroniser, mettreEnPause, etatSync, contenusEnregistres, espaceStockage,
   EVT_SYNC, FORMATIONS, type EtatSync,
 } from '@/lib/auto-sync';
 import PaquetsPerimes from '@/components/pwa/paquets-perimes';
-
-const NB_SEMAINES: Record<string, number> = { cs50x: 11, 'ia-essentiels': 8 };
 
 function depuis(iso?: string) {
   if (!iso) return 'jamais';
@@ -63,6 +61,20 @@ export default function HorsLignePage() {
   const toutes = [...(contenus.cs50x ?? []), ...(contenus['ia-essentiels'] ?? [])];
   const reprendre = [...toutes].sort((a, b) => b.savedAt.localeCompare(a.savedAt))[0];
   const pct = sync.total ? Math.round((sync.fait / sync.total) * 100) : 0;
+  // Une seule source pour tout l'écran : la date du dernier enregistrement et, par formation de l'élève,
+  // le nombre de semaines attendues (connu après une synchronisation) comparé à ce qui est sur l'appareil.
+  const derniere = [sync.derniere, sync.dernierePages].filter(Boolean).sort().pop();
+  const attendu = sync.attendu;
+  const manquantes = attendu ? Object.entries(attendu).filter(([slug, max]) => (contenus[slug]?.length ?? 0) < max) : [];
+  const aJour = !!derniere && !!attendu && manquantes.length === 0;
+  const titreSync = sync.enPause ? 'Mise à jour en pause'
+    : sync.erreur ? 'Mise à jour à reprendre'
+    : !derniere ? 'Tes cours ne sont pas encore sur cet appareil'
+    : attendu && Object.keys(attendu).length === 0 ? 'Aucune formation à enregistrer pour le moment'
+    : aJour ? 'Tes cours sont à jour'
+    : 'Des semaines manquent sur cet appareil';
+  // Vidéos : enregistrées sur les ordinateurs SavoirIA ; dans un navigateur, elles demandent Internet.
+  const videosLocales = ORDINATEUR_LOCAL || !!socrate;
 
   return (
     <main className="min-h-screen bg-background px-4 py-8">
@@ -111,7 +123,7 @@ export default function HorsLignePage() {
             </span></div>
           <div className="flex justify-between py-2"><span>📤 Résultats à envoyer</span>
             <span className={`font-bold ${attente ? 'text-amber-700' : 'text-emerald-700'}`}>{attente ? `${attente} quiz` : 'Rien en attente'}</span></div>
-          <div className="flex justify-between py-2"><span>🔄 Dernière mise à jour</span><span className="font-bold">{depuis(sync.derniere)}</span></div>
+          <div className="flex justify-between py-2"><span>🔄 Dernière mise à jour</span><span className="font-bold">{depuis(derniere)}</span></div>
         </section>
 
         {/* Synchronisation */}
@@ -129,10 +141,15 @@ export default function HorsLignePage() {
             ) : (
               <>
                 <p className="font-extrabold flex items-center gap-2">
-                  {sync.enPause ? <Pause className="w-4 h-4" /> : sync.erreur ? <Clock className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4 text-emerald-700" />}
-                  {sync.enPause ? 'Mise à jour en pause' : sync.erreur ? 'Mise à jour à reprendre' : 'Tes cours sont à jour'}
+                  {sync.enPause ? <Pause className="w-4 h-4" /> : aJour && !sync.erreur ? <CheckCircle2 className="w-4 h-4 text-emerald-700" /> : <Clock className="w-4 h-4" />}
+                  {titreSync}
                 </p>
                 {sync.erreur && <p className="text-sm text-muted-foreground mt-1">{sync.erreur}</p>}
+                {!sync.erreur && !sync.enPause && !aJour && (
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {!derniere ? 'Appuie sur le bouton pour enregistrer tes cours maintenant.' : 'Appuie sur le bouton pour compléter.'}
+                  </p>
+                )}
                 <button onClick={() => synchroniser(false)} className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-sm font-bold text-white">
                   {sync.enPause ? <Play className="w-4 h-4" /> : <RefreshCw className="w-4 h-4" />}
                   {sync.enPause ? 'Reprendre' : 'Tout mettre à jour maintenant'}
@@ -153,16 +170,24 @@ export default function HorsLignePage() {
           )}
           <ul className="text-sm divide-y divide-border">
             {FORMATIONS.map((f) => {
-              const n = contenus[f.slug]?.length ?? 0, max = NB_SEMAINES[f.slug];
+              const n = contenus[f.slug]?.length ?? 0;
+              const max = attendu?.[f.slug];
+              // Formation que l'élève ne suit pas (connu après une synchronisation) : rien à afficher.
+              if (attendu && max === undefined && !n) return null;
+              const complet = max !== undefined && n >= max;
               return (
                 <li key={f.slug} className="flex justify-between py-2">
                   <span>{f.titre}</span>
-                  <span className={`font-bold ${n >= max ? 'text-emerald-700' : n ? 'text-amber-700' : 'text-muted-foreground'}`}>
-                    {n >= max ? '✓ sur l’appareil' : n ? `${n} semaine${n > 1 ? 's' : ''} sur l’appareil` : 'au prochain Wi-Fi'}
+                  <span className={`font-bold ${complet ? 'text-emerald-700' : n ? 'text-amber-700' : 'text-muted-foreground'}`}>
+                    {complet ? '✓ sur l’appareil'
+                      : n ? `${n}${max !== undefined ? ` sur ${max}` : ''} semaine${n > 1 ? 's' : ''} sur l’appareil`
+                      : enLigne ? 'pas encore enregistré' : 'au prochain Wi-Fi'}
                   </span>
                 </li>
               );
             })}
+            <li className="flex justify-between py-2"><span>🎬 Vidéos des cours</span>
+              <span className={`font-bold ${videosLocales ? 'text-emerald-700' : 'text-muted-foreground'}`}>{videosLocales ? '✓ sur cet ordinateur SavoirIA' : 'Internet nécessaire'}</span></li>
             <li className="flex justify-between py-2"><span>🦉 Socrate (Gemma 4 · voix)</span>
               <span className={`font-bold ${socrate ? 'text-emerald-700' : 'text-muted-foreground'}`}>{socrate ? '✓ installé' : 'ordinateurs SavoirIA'}</span></li>
           </ul>
@@ -184,7 +209,12 @@ export default function HorsLignePage() {
 
         <section className="rounded-2xl border border-border bg-card p-4">
           <p className="font-extrabold">🎓 Examen final et attestation</p>
-          <p className="text-sm text-muted-foreground mt-1">Se passent <b>en ligne</b>, pour garantir la valeur de ton attestation. Les vidéos des cours demandent aussi Internet pour l&apos;instant.</p>
+          <p className="text-sm text-muted-foreground mt-1">Se passent <b>en ligne</b>, pour garantir la valeur de ton attestation.</p>
+          <p className="text-sm text-muted-foreground mt-2">
+            {videosLocales
+              ? '🎬 Les vidéos des cours sont enregistrées sur cet ordinateur SavoirIA : elles se regardent sans Internet.'
+              : '🎬 Dans un navigateur, les vidéos des cours demandent Internet. Sur les ordinateurs SavoirIA, elles sont disponibles hors ligne.'}
+          </p>
         </section>
       </div>
     </main>
