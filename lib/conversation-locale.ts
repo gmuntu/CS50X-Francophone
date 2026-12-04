@@ -3,8 +3,9 @@
 //  - « suivi » (Demande au prof) : comme en ligne sur /agora. Un clic lance la conversation ; Socrate répond
 //    quand l'élève se tait, puis écoute à nouveau tout seul ; il se souvient des échanges précédents.
 //  - tour par tour (autres pages) : appuyer pour parler, appuyer encore pour envoyer.
+// Dans les deux cas, l'élève peut couper la parole à Socrate : il se tait et l'écoute.
 // Ce fichier ne s'exécute que dans le navigateur.
-import { pcm16VersWav } from '@/lib/socrate-local';
+import { pcm16VersWav, type ResultatTour } from '@/lib/socrate-local';
 
 export type EtatConversation = 'idle' | 'listening' | 'thinking' | 'speaking';
 export type Tour = { role: 'user' | 'assistant'; content: string };
@@ -20,7 +21,7 @@ export interface OptionsConversation {
     surQuestion: (texte: string) => void,
     surPhrase: (texte: string, audioB64: string) => void,
     signal: AbortSignal,
-  ) => Promise<void>;
+  ) => Promise<ResultatTour | void>;
   surEtat: (etat: EtatConversation) => void;
   surQuestion: (texte: string) => void;
   surReponse: (texte: string) => void;
@@ -46,9 +47,10 @@ export function memoriser(historique: Tour[], question: string, reponse: string)
  * Décide, à partir du volume mesuré toutes les 100 ms, si l'élève a fini de parler.
  * Renvoie 'fin' (il a parlé puis s'est tu), 'personne' (silence complet trop long) ou null (on continue).
  */
-export function creerDetecteurDeSilence(maintenant: () => number = Date.now) {
+export function creerDetecteurDeSilence(maintenant: () => number = Date.now, dejaEnTrain?: { seuil: number }) {
   const debut = maintenant();
-  let mesures = 0, bruit = 0, seuil = 0.02, sonsForts = 0, aParle = false, dernierSon = debut;
+  // Élève qui vient de couper la parole à Socrate : il parle déjà, on garde le seuil mesuré pendant la veille.
+  let mesures = dejaEnTrain ? 3 : 0, bruit = 0, seuil = dejaEnTrain?.seuil ?? 0.02, sonsForts = 0, aParle = !!dejaEnTrain, dernierSon = debut;
   return (volume: number): 'fin' | 'personne' | null => {
     const t = maintenant();
     // Les trois premières mesures donnent le bruit de la salle ; la voix doit le dépasser nettement.
@@ -60,13 +62,23 @@ export function creerDetecteurDeSilence(maintenant: () => number = Date.now) {
   };
 }
 
-function nouveauContexteAudio(): AudioContext {
-  const AC: typeof AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
-  return new AC();
+/**
+ * Pendant que Socrate parle : décide, toutes les 100 ms, si l'élève lui coupe la parole.
+ * Il faut une voix nettement plus forte que le fond (bruit de la salle et écho de Socrate, mesurés au début)
+ * pendant 4 mesures de suite (0,4 s) : une toux ou un bruit de chaise ne coupe pas Socrate.
+ * Renvoie le seuil de parole quand l'élève parle, sinon null.
+ */
+export function creerDetecteurDePriseDeParole() {
+  let mesures = 0, fond = 0, seuil = 0.05, suite = 0;
+  return (volume: number): number | null => {
+    if (mesures < 3) { fond += volume / 3; mesures++; if (mesures === 3) seuil = Math.min(0.15, Math.max(0.05, fond * 2.5)); return null; }
+    suite = volume > seuil ? suite + 1 : 0;
+    return suite >= 4 ? Math.min(0.06, Math.max(0.015, fond * 1.5)) : null;
+  };
 }
 
-/** Écoute le micro et prévient quand l'élève a fini de parler. Renvoie la fonction qui arrête la surveillance. */
-function surveillerSilence(flux: MediaStream, surFin: () => void, surPersonne: () => void): () => void {
+/** Volume du micro (0 à 1), mesuré toutes les 100 ms. Renvoie la fonction qui arrête la mesure. */
+function mesurerVolume(flux: MediaStream, surVolume: (v: number) => void): () => void {
   let ctx: AudioContext;
   try { ctx = nouveauContexteAudio(); } catch { return () => {}; }
   ctx.resume?.().catch(() => {});
@@ -74,17 +86,31 @@ function surveillerSilence(flux: MediaStream, surFin: () => void, surPersonne: (
   analyseur.fftSize = 1024;
   ctx.createMediaStreamSource(flux).connect(analyseur);
   const tampon = new Uint8Array(analyseur.fftSize);
-  const detecteur = creerDetecteurDeSilence();
   const minuterie = setInterval(() => {
     analyseur.getByteTimeDomainData(tampon);
     let somme = 0;
     for (let i = 0; i < tampon.length; i++) { const v = (tampon[i] - 128) / 128; somme += v * v; }
-    const verdict = detecteur(Math.sqrt(somme / tampon.length));
-    if (verdict === 'fin') surFin();
-    else if (verdict === 'personne') surPersonne();
+    surVolume(Math.sqrt(somme / tampon.length));
   }, 100);
   return () => { clearInterval(minuterie); ctx.close?.().catch(() => {}); };
 }
+
+function nouveauContexteAudio(): AudioContext {
+  const AC: typeof AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
+  return new AC();
+}
+
+/** Écoute le micro et prévient quand l'élève a fini de parler. Renvoie la fonction qui arrête la surveillance. */
+function surveillerSilence(flux: MediaStream, surFin: () => void, surPersonne: () => void, dejaEnTrain?: { seuil: number }): () => void {
+  const detecteur = creerDetecteurDeSilence(Date.now, dejaEnTrain);
+  return mesurerVolume(flux, (volume) => {
+    const verdict = detecteur(volume);
+    if (verdict === 'fin') surFin();
+    else if (verdict === 'personne') surPersonne();
+  });
+}
+
+const MICRO_PROPRE: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, channelCount: 1 };
 
 /** Convertit un enregistrement du navigateur en PCM 16 bits, 16 kHz (base64). */
 async function versPcm16(blob: Blob): Promise<string> {
@@ -116,6 +142,7 @@ export function creerConversation(o: OptionsConversation) {
   let nonEntendus = 0;
   let ouverture = false;              // le micro est en train de s'ouvrir : les clics sont ignorés
   let debut = 0;                      // début de la conversation en cours
+  let arreterVeille: (() => void) | null = null; // micro qui guette une interruption pendant que Socrate parle
 
   const passer = (e: EtatConversation) => { etat = e; o.surEtat(e); };
   const finir = () => { active = false; passer('idle'); };
@@ -135,8 +162,35 @@ export function creerConversation(o: OptionsConversation) {
     });
   };
 
+  /**
+   * Pendant que Socrate parle, le micro guette l'élève. S'il parle, Socrate se tait aussitôt et l'écoute
+   * (la fin de sa phrase est détectée toute seule). Les premiers mots (moins d'une demi-seconde) peuvent manquer.
+   */
+  const veiller = async (monTour: number) => {
+    if (arreterVeille || !navigator.mediaDevices?.getUserMedia) return;
+    let fini = false;
+    let arret = () => {};
+    arreterVeille = () => { fini = true; arret(); };
+    let flux: MediaStream;
+    try { flux = await navigator.mediaDevices.getUserMedia({ audio: MICRO_PROPRE }); } catch { arreterVeille = null; return; }
+    if (fini || monTour !== tour) { flux.getTracks().forEach((t) => t.stop()); if (!fini) arreterVeille = null; return; }
+    const detecteur = creerDetecteurDePriseDeParole();
+    const finMesure = mesurerVolume(flux, (volume) => {
+      const seuil = detecteur(volume);
+      if (seuil === null || fini) return;
+      // L'élève coupe la parole : Socrate se tait, on garde le micro déjà ouvert pour l'écouter.
+      fini = true; finMesure(); arreterVeille = null;
+      couper();
+      active = true;
+      void ecouter({ flux, dejaEnTrain: { seuil } });
+    });
+    arret = () => { finMesure(); flux.getTracks().forEach((t) => t.stop()); };
+  };
+  const finirVeille = () => { arreterVeille?.(); arreterVeille = null; };
+
   /** Fait taire Socrate et abandonne la réponse en cours. */
   const couper = () => {
+    finirVeille();
     tour++;
     try { envoi?.abort(); } catch {}
     envoi = null;
@@ -150,34 +204,40 @@ export function creerConversation(o: OptionsConversation) {
     passer('thinking'); o.surQuestion(''); o.surReponse('');
     let question = '', reponse = '';
     let file: Promise<void> = Promise.resolve();
+    let resultat: ResultatTour | void = undefined;
     try {
-      await o.demander(audioWav, historique,
+      resultat = await o.demander(audioWav, historique,
         (q) => { question = q; if (monTour === tour) o.surQuestion(q); },
         (phrase, audio) => {
           if (monTour !== tour) return;
           reponse = reponse ? `${reponse} ${phrase}` : phrase;
           o.surReponse(reponse);
-          if (audio) file = file.then(() => { if (monTour !== tour) return; passer('speaking'); return jouer(audio, monTour).catch(() => {}); });
+          if (audio) file = file.then(() => { if (monTour !== tour) return; passer('speaking'); void veiller(monTour); return jouer(audio, monTour).catch(() => {}); });
         }, signal);
       await file;
     } catch {
       if (monTour === tour) o.surReponse('Socrate ne répond pas sur cet ordinateur. Ferme puis rouvre SavoirIA.');
       reponse = '';
     }
-    if (o.suivi) historique = memoriser(historique, question, reponse);
+    // Une commande (« ouvre la semaine 3 », « lis-moi cette page ») n'entre pas dans la mémoire de Socrate.
+    if (o.suivi && !resultat?.commande) historique = memoriser(historique, question, reponse);
     if (monTour !== tour) return;     // interrompu : l'écoute a déjà repris, ou la conversation est terminée
+    finirVeille();
+    try { resultat?.apres?.(); } catch {}
+    if (resultat?.finir) { finir(); return; }
     nonEntendus = question ? 0 : nonEntendus + 1;
     // Conversation suivie : Socrate écoute à nouveau. Deux fois de suite sans rien comprendre : on s'arrête.
     if (o.suivi && active && reponse && nonEntendus < 2 && Date.now() - debut < CONVERSATION_MAX_MS) void ecouter(); else finir();
   };
 
-  const ecouter = async () => {
+  /** Écoute l'élève. Après une interruption : micro déjà ouvert, l'élève parle déjà, la fin est détectée toute seule. */
+  const ecouter = async (reprise?: { flux: MediaStream; dejaEnTrain: { seuil: number } }) => {
     // Un seul micro à la fois : un double clic ne doit jamais ouvrir un second enregistrement que plus rien ne fermerait.
-    if (ouverture || enregistreur) return;
+    if (ouverture || enregistreur) { reprise?.flux.getTracks().forEach((t) => t.stop()); return; }
     ouverture = true;
     let flux: MediaStream;
     try {
-      flux = await navigator.mediaDevices.getUserMedia({ audio: o.suivi ? { echoCancellation: true, noiseSuppression: true, channelCount: 1 } : true });
+      flux = reprise?.flux ?? await navigator.mediaDevices.getUserMedia({ audio: o.suivi ? MICRO_PROPRE : true });
     } catch {
       ouverture = false;
       finir();
@@ -201,7 +261,9 @@ export function creerConversation(o: OptionsConversation) {
     enregistreur = r; r.start(); passer('listening'); o.surEcoute?.();
     const arreter = () => { if (enregistreur === r && r.state !== 'inactive') r.stop(); };
     const limite = setTimeout(arreter, o.dureeMaxMs);
-    const finSurveillance = o.suivi ? surveillerSilence(flux, arreter, () => { if (enregistreur === r) terminer(); }) : () => {};
+    const finSurveillance = reprise
+      ? surveillerSilence(flux, arreter, () => {}, reprise.dejaEnTrain)
+      : o.suivi ? surveillerSilence(flux, arreter, () => { if (enregistreur === r) terminer(); }) : () => {};
     arreterSurveillance = () => { clearTimeout(limite); finSurveillance(); };
   };
 
