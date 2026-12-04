@@ -87,6 +87,8 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
   const dernierMotRef = useRef(0);
   const commandeFaiteRef = useRef(false);
   const verifierRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Dernière phrase de l'élève telle que Gemini l'a entendue (affichée sous le bouton).
+  const [entendu, setEntendu] = useState('');
 
   const stopPlayback = useCallback(() => {
     sourcesRef.current.forEach((s) => { try { s.stop(); } catch {} });
@@ -140,6 +142,7 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
     if (wsRef.current) return;
     setError(null);
     setTranscript([]);
+    setEntendu('');
     mutedRef.current = false;
     setMuted(false);
     setStatus('connecting');
@@ -243,6 +246,7 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
               if (maintenant - dernierMotRef.current > 2000) { tourEleveRef.current = ''; commandeFaiteRef.current = false; }
               dernierMotRef.current = maintenant;
               tourEleveRef.current += mot;
+              setEntendu(tourEleveRef.current.trim());
               if (verifierRef.current) clearTimeout(verifierRef.current);
               verifierRef.current = setTimeout(verifier, 500);
             }
@@ -284,5 +288,5 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
 
   useEffect(() => () => stop(), [stop]);
 
-  return { status, error, start, stop, transcript, setTranscript, muted, toggleMute, envoyerTexte };
+  return { status, error, start, stop, transcript, setTranscript, muted, toggleMute, envoyerTexte, entendu };
 }
