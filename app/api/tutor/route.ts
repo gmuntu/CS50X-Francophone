@@ -168,24 +168,29 @@ export async function POST(request: NextRequest) {
         });
       }
 
+      // Réponse coupée par l'élève : on arrête de lire et on n'écrit plus dans un flux fermé.
+      const reader = response?.body?.getReader?.();
+      let annule = false;
       const stream = new ReadableStream({
         async start(controller) {
-          const reader = response?.body?.getReader?.();
           const decoder = new TextDecoder();
           const encoder = new TextEncoder();
           try {
-            while (reader) {
+            while (reader && !annule) {
               const { done, value } = await reader.read();
-              if (done) break;
+              if (done || annule) break;
               const chunk = decoder.decode(value);
               controller.enqueue(encoder.encode(chunk));
             }
           } catch (error: any) {
-            console.error('Stream error:', error);
-            controller.error(error);
+            if (!annule) { console.error('Stream error:', error); try { controller.error(error); } catch {} }
           } finally {
-            controller.close();
+            try { controller.close(); } catch {}
           }
+        },
+        cancel() {
+          annule = true;
+          reader?.cancel().catch(() => {});
         },
       });
 

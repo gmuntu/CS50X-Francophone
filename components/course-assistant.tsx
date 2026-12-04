@@ -20,6 +20,8 @@ import { sanitizeForVoice } from '@/lib/voix-texte';
 import { formulesLisibles } from '@/lib/formules';
 import { envoyerTuteur, messageErreurTuteur } from '@/lib/choix-moteur';
 import BadgeMoteur from '@/components/moteur-ia/badge-moteur';
+import { reconnaitreCommande } from '@/lib/commandes-vocales';
+import { executerCommande } from '@/lib/commandes-navigateur';
 
 type DayType = 'MONDAY' | 'WEDNESDAY' | 'FRIDAY';
 
@@ -491,9 +493,10 @@ export default function CourseAssistant({ moduleConfig, audioScripts, quizzes }:
   const startListening = () => {
     stopAllSpeech();
     unlockAudio();
-    if (mode === 'local') { ecouterLocal(); return; }
-    // Ordinateur SavoirIA : on enregistre et Whisper (sur la machine) écrit la question.
+    // Ordinateur SavoirIA : on enregistre et Whisper (sur la machine) écrit la question ; la phrase écrite
+    // passe ensuite par les commandes vocales (« ouvre la semaine 2 ») avant d'aller à Socrate.
     if (ORDINATEUR_LOCAL) { startRecordingFallback(); return; }
+    if (mode === 'local') { ecouterLocal(); return; }
     if (mode === 'pause') {
       setMessages((prev) => [...prev, { role: 'assistant', content: "Sans Internet, je ne peux pas t'écouter sur cet appareil. **Écris ta question** : je la garde pour plus tard 📝" }]);
       return;
@@ -605,12 +608,44 @@ export default function CourseAssistant({ moduleConfig, audioScripts, quizzes }:
     }
   };
 
+  /**
+   * Commandes vocales (« ouvre la semaine 2 », « lance la vidéo », « lis-moi cette page »…) : même liste fermée
+   * que « Demande au prof », seulement pour une phrase dite au micro. Renvoie vrai si c'était une commande.
+   */
+  const commandeVocale = async (texte: string, base: Message[]): Promise<boolean> => {
+    const c = reconnaitreCommande(texte);
+    if (!c) return false;
+    if (c.action === 'silence') { stopAllSpeech(); setSpeakingIdx(null); return true; }
+    const phrases: string[] = [];
+    const r = await executerCommande(c, {
+      dire: (t) => phrases.push(t),
+      rejouer: () => {
+        const derniere = [...base].reverse().find((m) => m.role === 'assistant');
+        if (!derniere) return false;
+        phrases.push(derniere.content);
+        return true;
+      },
+    });
+    const dit = phrases.join(' ');
+    if (dit) {
+      setMessages([...base, { role: 'assistant', content: dit }]);
+      stopAllSpeech();
+      setSpeakingIdx(base.length);
+      // Changement de page : on laisse 4 s au plus pour entendre la confirmation.
+      const parole = new Promise<void>((fin) => { void speakSmart(dit, () => { setSpeakingIdx(null); fin(); }); });
+      if (r.apres) await Promise.race([parole, new Promise((ok) => setTimeout(ok, 4000))]);
+    }
+    try { r.apres?.(); } catch {}
+    return true;
+  };
+
   const sendMessage = async (text: string, fromVoice = false) => {
     const trimmed = text?.trim?.();
     if (!trimmed || loading) return;
     const newMessages: Message[] = [...messages, { role: 'user', content: trimmed }];
     setMessages(newMessages);
     setInput('');
+    if (fromVoice && (await commandeVocale(trimmed, newMessages))) return;
     if (mode === 'pause') {
       noterQuestion(trimmed, moduleConfig?.title ?? '');
       setMessages([...newMessages, { role: 'assistant', content: "Je ne peux pas répondre sans Internet sur cet appareil. J'ai **noté ta question** 📝 : tu pourras me la reposer dès que tu seras connecté." }]);
