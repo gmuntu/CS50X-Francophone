@@ -50,7 +50,9 @@ function pcm16ToFloat(b64: string) {
   return out;
 }
 
-export type TranscriptLine = { who: 'eleve' | 'socrate'; text: string };
+// commande : phrase reconnue comme commande vocale (ou réponse de Socrate à une commande) — ne compte pas
+// dans l'évaluation de la défense orale.
+export type TranscriptLine = { who: 'eleve' | 'socrate'; text: string; commande?: boolean };
 
 export function useGeminiLive(lessonContext: string, systemPrompt: string = SYSTEM_PROMPT, opts: {
   transcript?: boolean; opening?: string; onStream?: (s: MediaStream) => void; maxMinutes?: number;
@@ -61,14 +63,18 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
   const [status, setStatus] = useState<LiveStatus>('idle');
   // Transcription écrite de la conversation (défense orale) : texte seulement, aucun audio conservé.
   const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
-  const addLine = useCallback((who: TranscriptLine['who'], text: string) => {
+  const addLine = useCallback((who: TranscriptLine['who'], text: string, o: { commande?: boolean; nouvelle?: boolean } = {}) => {
     if (!text) return;
     setTranscript((t) => {
       const last = t[t.length - 1];
-      if (last && last.who === who) return [...t.slice(0, -1), { who, text: last.text + text }];
-      return [...t, { who, text }];
+      if (last && last.who === who && !!last.commande === !!o.commande && !o.nouvelle) return [...t.slice(0, -1), { ...last, text: last.text + text }];
+      return [...t, o.commande ? { who, text, commande: true } : { who, text }];
     });
   }, []);
+  // Une nouvelle phrase de l'élève (après 2 s de silence) commence une nouvelle ligne : une commande
+  // ne marque jamais une réponse dite avant elle. La réponse de Socrate à une commande est marquée aussi.
+  const nouvellePhraseRef = useRef(false);
+  const reponseCommandeRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // Micro coupé : la connexion reste ouverte, mais on n'envoie plus le son.
   const [muted, setMuted] = useState(false);
@@ -238,12 +244,24 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
             const verifier = () => {
               if (verifierRef.current) { clearTimeout(verifierRef.current); verifierRef.current = null; }
               if (commandeFaiteRef.current || !tourEleveRef.current.trim() || !wsRef.current) return;
-              if (opts.surCommande?.(tourEleveRef.current)) { commandeFaiteRef.current = true; tourEleveRef.current = ''; stopPlayback(); }
+              if (opts.surCommande?.(tourEleveRef.current)) {
+                commandeFaiteRef.current = true; tourEleveRef.current = ''; stopPlayback();
+                if (opts.transcript) {
+                  reponseCommandeRef.current = true;
+                  setTranscript((t) => {
+                    const i = t.map((l) => l.who).lastIndexOf('eleve');
+                    return i < 0 ? t : t.map((l, j) => (j === i ? { ...l, commande: true } : l));
+                  });
+                }
+              }
             };
             const mot = sc?.inputTranscription?.text;
             if (mot) {
               const maintenant = Date.now();
-              if (maintenant - dernierMotRef.current > 2000) { tourEleveRef.current = ''; commandeFaiteRef.current = false; }
+              if (maintenant - dernierMotRef.current > 2000) {
+                tourEleveRef.current = ''; commandeFaiteRef.current = false;
+                nouvellePhraseRef.current = true; reponseCommandeRef.current = false;
+              }
               dernierMotRef.current = maintenant;
               tourEleveRef.current += mot;
               setEntendu(tourEleveRef.current.trim());
@@ -253,8 +271,8 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
             if (sc?.modelTurn && tourEleveRef.current.trim()) verifier();
           }
           if (opts.transcript) {
-            if (sc?.inputTranscription?.text) addLine('eleve', sc.inputTranscription.text);
-            if (sc?.outputTranscription?.text) addLine('socrate', sc.outputTranscription.text);
+            if (sc?.inputTranscription?.text) { addLine('eleve', sc.inputTranscription.text, { nouvelle: nouvellePhraseRef.current }); nouvellePhraseRef.current = false; }
+            if (sc?.outputTranscription?.text) addLine('socrate', sc.outputTranscription.text, { commande: reponseCommandeRef.current });
           }
           for (const p of sc?.modelTurn?.parts ?? []) {
             if (p?.inlineData?.data && !commandeFaiteRef.current) playChunk(p.inlineData.data);

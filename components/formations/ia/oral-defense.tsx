@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, Loader2, Square } from 'lucide-react';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 import { startRecorder, uploadVoice } from '@/lib/recorder';
 import { openCamera, snapshot } from '@/lib/camera';
+import { commandeExamen } from '@/lib/commandes-examen';
+import AideCommandes from '@/components/responsable/aide-commandes';
 
 // Défense orale avec Socrate : conversation vocale en direct + transcription écrite (voix enregistrée pour la vérification).
 export default function OralDefense({ course, systemPrompt, onDone }: { course: string; systemPrompt: string; onDone: () => void }) {
@@ -48,8 +50,19 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
     setSeconds(0);
     start();
   };
-  const { status, error, start, stop, transcript } = useGeminiLive('', systemPrompt, {
+  // Commandes vocales permises pendant l'examen (« combien de temps ? », « termine la défense »…).
+  // Les fonctions changent à chaque rendu : on garde les plus récentes dans des références.
+  const finishRef = useRef<() => void>(() => {});
+  const secondsRef = useRef(0);
+  const envoyerRef = useRef<(t: string) => boolean>(() => false);
+  const surCommande = useCallback((texte: string) => commandeExamen(texte, {
+    envoyerTexte: (t) => envoyerRef.current(t),
+    terminer: () => finishRef.current(),
+    secondes: () => secondsRef.current,
+  }), []);
+  const { status, error, start, stop, transcript, envoyerTexte } = useGeminiLive('', systemPrompt, {
     transcript: true,
+    surCommande,
     onStream: (s) => { try { recRef.current = startRecorder(s); } catch { recRef.current = null; } },
     opening: "Bonjour Socrate, je suis prêt pour la défense orale de mon projet final.",
   });
@@ -90,6 +103,10 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
     }
   };
 
+  finishRef.current = () => { void finish(); };
+  secondsRef.current = seconds;
+  envoyerRef.current = envoyerTexte;
+
   const mmss = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
   return (
@@ -102,6 +119,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
           <p className="font-bold">{status === 'listening' ? 'Socrate vous écoute…' : status === 'speaking' ? 'Socrate parle…' : status === 'connecting' ? 'Connexion…' : 'Prêt pour la défense orale'}</p>
           <p className="text-xs text-white/85">Présentez votre projet, puis répondez aux 5 questions de Socrate · ⏱ {mmss}</p>
         </div>
+        <span className="bg-white/90 rounded-full"><AideCommandes mode="examen" /></span>
         {!active ? (
           <button onClick={begin} disabled={sending} className="rounded-xl bg-white px-4 py-2 text-sm font-extrabold text-blue-700">Commencer</button>
         ) : (

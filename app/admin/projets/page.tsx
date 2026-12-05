@@ -83,7 +83,7 @@ export default async function AdminProjetsPage() {
               <VoiceCheck id={p.id} refUrl={lienMedia(ident(p.userId)?.voiceUrl ?? p.voiceRefUrl)} defenseUrl={lienMedia(p.voiceDefenseUrl)} match={p.voiceMatch} />
               {transcript.length > 0 && (
                 <details className="mt-2 text-sm"><summary className="cursor-pointer font-semibold text-blue-700 dark:text-blue-300">Lire la transcription de la défense</summary>
-                  <div className="mt-2 space-y-1">{transcript.map((l, i) => <p key={i}><b>{l.who === 'socrate' ? 'Socrate' : 'Élève'} :</b> {l.text}</p>)}</div>
+                  <div className="mt-2 space-y-1">{transcript.map((l, i) => <p key={i} className={l.commande ? 'text-muted-foreground italic' : ''}><b>{l.who === 'socrate' ? 'Socrate' : 'Élève'} :</b> {l.text}{l.commande ? ' (commande vocale, non évaluée)' : ''}</p>)}</div>
                 </details>
               )}
               {p.status === 'VALIDATED' && <a href={`/attestation/${p.id}`} target="_blank" className="mt-3 inline-block rounded-lg border border-border px-4 py-2 text-sm font-bold">📄 Voir l'attestation</a>}
