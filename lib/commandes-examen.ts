@@ -7,20 +7,26 @@ import { normaliser, reconnaitreCommande, reponseConfirmation } from '@/lib/comm
 export type CommandeExamen = 'silence' | 'repeter' | 'lentement' | 'temps' | 'terminer' | 'confirmer' | 'refuser' | 'interdite';
 
 export const MOTS_MAX = 8;
-const PREFIXE = /^((ok|bon|alors|euh|dis|dites|socrate|s il te plait|s il vous plait) )*(est ce que )?((tu peux|peux tu|pourrais tu|tu pourrais|vous pouvez|pouvez vous|pourriez vous|vous pourriez) )?/;
-const FIN = / (s il te plait|s il vous plait|stp|svp|merci|socrate)$/;
+// Formules de politesse et mots d'appel autour d'une commande (« Socrate, parlez lentement, s'il vous plaît »).
+const POLI = 's il te plait|s il vous plait|stp|svp|merci( beaucoup)?|pardon|excusez moi|excuse moi';
+const PREFIXE = new RegExp(`^((ok|bon|alors|euh|dis|dites|socrate|monsieur|${POLI}) )*(est ce que )?((tu peux|peux tu|pourrais tu|tu pourrais|vous pouvez|pouvez vous|pourriez vous|vous pourriez) )?`);
+const FIN = new RegExp(` (${POLI}|socrate|monsieur)$`);
+// « Oui » après « Voulez-vous terminer ? » : aussi « terminer », « je veux terminer », « oui terminez »…
+const OUI_TERMINER = /^(oui )*(terminer|termine|terminez|je (veux|voudrais) terminer|on termine|c est bon|valider|validez|envoyer|envoyez)( la defense)?$/;
 
 /**
  * Reconnaît une commande d'examen. `attente` : une confirmation (« termine la défense ») attend « oui » / « non ».
  * Une réponse normale à Socrate renvoie null (elle compte dans la défense).
  */
 export function reconnaitreExamen(texte: string, attente = false): CommandeExamen | null {
+  let p = normaliser(texte);
   if (attente) {
     const r = reponseConfirmation(texte);
     if (r === 'oui') return 'confirmer';
     if (r === 'non') return 'refuser';
+    const q = p.replace(PREFIXE, '').replace(FIN, '').replace(FIN, '').trim();
+    if (OUI_TERMINER.test(q)) return 'confirmer';
   }
-  let p = normaliser(texte);
   // Une commande est une phrase COURTE qui ne contient que la commande (8 mots au plus, formules de
   // politesse comprises) ; chaque forme ci-dessous est ancrée du début à la fin de la phrase.
   // « La boucle répète les instructions » ou « le programme s'arrête » sont des réponses.
@@ -30,7 +36,7 @@ export function reconnaitreExamen(texte: string, attente = false): CommandeExame
   if (/^((termine|terminez|terminer|finis|finissez|finir|arrete|arretez|arreter|clos|cloture|cloturez|cloturer|on termine|on arrete|je veux terminer|je voudrais terminer)( la| ma| cette)? (defense|soutenance|examen|epreuve)( orale)?|fin de (la )?(defense|soutenance|l examen)( orale)?|j ai (fini|termine)( ma defense| ma soutenance| l examen| mon examen)?|c est (fini|termine) pour moi)$/.test(p)) return 'terminer';
   if (/^(taisez vous|tais toi|arretez|arrete|stop|silence|chut|stop silence)$/.test(p)) return 'silence';
   if (/^(combien de (temps|minutes)|depuis combien de temps|ca fait combien de temps|il (me |nous )?reste combien de temps|quel est le temps|on en est a combien de temps)( (ca fait|il reste|j ai parle|on a parle|que je parle|que ca dure|deja|encore|ecoule))*$/.test(p)) return 'temps';
-  if (/^((parle|parlez|parler)( un peu)? (plus lentement|moins vite|plus doucement)|(plus lentement|moins vite|doucement))$/.test(p)) return 'lentement';
+  if (/^((parle|parlez|parler)( un peu)?( plus)? (lentement|doucement)|(parle|parlez|parler)( un peu)? moins vite|(plus )?lentement|moins vite|(plus )?doucement)( (un peu|svp|merci))*$/.test(p)) return 'lentement';
   if (/^(repete|repeter|repetez|redis|redites|redire)( (la|ta|cette|ma) (question|phrase|derniere question))?( encore)?$/.test(p)) return 'repeter';
   const c = reconnaitreCommande(texte);
   if (!c) return null;
@@ -48,7 +54,10 @@ export function reconnaitreExamen(texte: string, attente = false): CommandeExame
 export const OUI_MS = 10_000;
 // Le temps que Socrate pose la question (son délai de 10 s part quand il a fini de parler).
 const QUESTION_MS = 20_000;
+/** Retard possible de la transcription de Gemini (le « oui » dit à temps arrive parfois quelques secondes après). */
+export const RETARD_TRANSCRIPTION_MS = 8_000;
 let attenteJusqua = 0;
+let derniereDite = '';
 let delaiDemarre = false;
 let questionEnCours = false;
 
@@ -89,7 +98,7 @@ export const PHRASES_EXAMEN = {
   refuser: "D'accord, la défense continue.",
   interdite: 'Pendant la défense orale, je ne peux pas faire cela. Dites « terminez la défense » d’abord.',
 };
-const NOTE = "[NOTE DE L'APPLICATION — ne réponds pas à cette note] La dernière phrase de l'élève était une commande pour l'application, pas une réponse à ta question : ignore-la et ne la commente pas. L'application lui a déjà répondu. Continue la défense normalement quand il reprendra la parole.";
+const NOTE = "[NOTE DE L'APPLICATION — ne réponds pas à cette note] La dernière phrase de l'élève était une commande pour l'application, pas une réponse à ta question : ignore-la et ne la commente pas. L'application lui a déjà répondu. Continue la défense normalement, en français, quand il reprendra la parole.";
 
 /**
  * Pendant la défense orale : la phrase de l'élève est-elle une commande ? Si oui, elle est exécutée et la
@@ -97,28 +106,36 @@ const NOTE = "[NOTE DE L'APPLICATION — ne réponds pas à cette note] La derni
  * et la phrase est marquée « commande » dans la transcription. Gemini ne reçoit qu'une note silencieuse.
  * « Répétez » est laissé à Socrate, qui redit sa question (false).
  */
-export function commandeExamen(texte: string, ex: OutilsExamen): boolean {
-  const attente = Date.now() <= attenteJusqua;
+export function commandeExamen(texte: string, ex: OutilsExamen, debut = Date.now()): boolean {
+  // Un morceau sans mot (« . ») n'est pas une phrase : il n'annule rien. L'écho de la phrase que
+  // l'application vient de dire (entendue par le micro) non plus.
+  const n = normaliser(texte);
+  if (!n) return false;
+  const dire = (t: string) => { derniereDite = normaliser(t); ex.dire(t); };
+  // Le « oui » compte s'il a été DIT pendant la question ou dans les 10 s qui suivent (`debut` = premier mot
+  // de la phrase) ; sa transcription peut arriver un peu plus tard (au plus RETARD_TRANSCRIPTION_MS).
+  const attente = attenteJusqua > 0 && debut <= attenteJusqua && Date.now() <= attenteJusqua + RETARD_TRANSCRIPTION_MS;
   const c = reconnaitreExamen(texte, attente);
+  if ((!c || c === 'interdite') && n.includes(' ') && derniereDite.includes(n)) return false;
   // Une confirmation attendue ne survit pas à une autre phrase (ni au délai dépassé).
   if (c !== 'confirmer' && c !== 'refuser') attenteJusqua = 0;
   if (!c || c === 'repeter') return false;
   switch (c) {
     case 'silence':
-      ex.noter(NOTE); ex.dire(PHRASES_EXAMEN.silence);
+      ex.noter(NOTE); dire(PHRASES_EXAMEN.silence);
       return true;
     case 'lentement':
       ex.noter(`${NOTE} L'élève demande que tu parles plus lentement : jusqu'à la fin de la défense, parle plus lentement, avec des phrases courtes.`);
-      ex.dire(PHRASES_EXAMEN.lentement);
+      dire(PHRASES_EXAMEN.lentement);
       return true;
     case 'temps':
-      ex.noter(NOTE); ex.dire(PHRASES_EXAMEN.temps(ex.secondes()));
+      ex.noter(NOTE); dire(PHRASES_EXAMEN.temps(ex.secondes()));
       return true;
     case 'terminer':
       attenteJusqua = Date.now() + QUESTION_MS + OUI_MS;
       delaiDemarre = false; questionEnCours = false;
       ex.noter(`${NOTE} Elle demande si l'élève veut terminer la défense : ne dis surtout pas que la défense est terminée.`);
-      ex.dire(PHRASES_EXAMEN.terminer);
+      dire(PHRASES_EXAMEN.terminer);
       return true;
     case 'confirmer':
       attenteJusqua = 0;
@@ -126,13 +143,19 @@ export function commandeExamen(texte: string, ex: OutilsExamen): boolean {
       return true;
     case 'refuser':
       attenteJusqua = 0;
-      ex.noter(`${NOTE} L'élève a choisi de continuer la défense.`); ex.dire(PHRASES_EXAMEN.refuser);
+      ex.noter(`${NOTE} L'élève a choisi de continuer la défense.`); dire(PHRASES_EXAMEN.refuser);
       return true;
     case 'interdite':
-      ex.noter(NOTE); ex.dire(PHRASES_EXAMEN.interdite);
+      ex.noter(NOTE); dire(PHRASES_EXAMEN.interdite);
       return true;
   }
 }
 
+/** Une confirmation (« Voulez-vous terminer ? ») est-elle en attente ? La réponse de Gemini est alors retenue
+ *  tant que la phrase de l'élève n'est pas vérifiée : si c'est « oui », Socrate ne pose pas d'autre question. */
+export function confirmationEnAttente(): boolean {
+  return attenteJusqua > 0 && Date.now() <= attenteJusqua + RETARD_TRANSCRIPTION_MS;
+}
+
 /** Pour les tests : oublie une confirmation en attente. */
-export function oublierAttenteExamen() { attenteJusqua = 0; delaiDemarre = false; questionEnCours = false; }
+export function oublierAttenteExamen() { attenteJusqua = 0; derniereDite = ''; delaiDemarre = false; questionEnCours = false; }

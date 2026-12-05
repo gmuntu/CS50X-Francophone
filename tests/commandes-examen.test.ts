@@ -16,7 +16,7 @@ vi.mock('@/lib/prisma', () => ({
   },
 }));
 
-import { commandeExamen, oublierAttenteExamen, PHRASES_EXAMEN, reconnaitreExamen, socrateAFiniDeParler, socrateParle } from '@/lib/commandes-examen';
+import { commandeExamen, confirmationEnAttente, oublierAttenteExamen, PHRASES_EXAMEN, reconnaitreExamen, socrateAFiniDeParler, socrateParle } from '@/lib/commandes-examen';
 import { joindreTexte } from '@/lib/transcription';
 import { POST } from '@/app/api/formations/projet/defense/route';
 
@@ -102,7 +102,70 @@ describe('Précaution 2 : « oui » accepté seulement dans les 10 s après la q
     expect(commandeExamen('Oui', outils())).toBe(false);
     expect(termine).toBe(0);
   });
+  // ---- Essai 2, défaut 1 (grave) : « Terminer la défense » puis « Oui. » n'avait pas terminé ----
+  it('essai 2 : « oui » sous toutes ses formes, après « Terminer la défense » (infinitif)', () => {
+    for (const oui of ['oui', 'Oui.', 'oui oui', 'Oui, je veux terminer.', 'Oui, terminez.', 'Terminer.', 'Je veux terminer', 'Ouais', 'D’accord.', 'Oui, s’il vous plaît.', 'Oui merci']) {
+      oublierAttenteExamen(); termine = 0;
+      expect(reconnaitreExamen('Terminer la défense'), 'infinitif').toBe('terminer');
+      commandeExamen('Terminer la défense', outils()); attendre(100); socrateParle(); attendre(8_000); socrateAFiniDeParler();
+      attendre(3_000);
+      expect(commandeExamen(oui, outils()), oui).toBe(true);
+      expect(termine, oui).toBe(1);
+    }
+  });
+  it('essai 2 : « oui » dit PENDANT la question (micro ouvert) est accepté', () => {
+    commandeExamen('Terminer la défense', outils()); attendre(100); socrateParle(); attendre(3_000);
+    expect(commandeExamen('Oui.', outils())).toBe(true);
+    expect(termine).toBe(1);
+  });
+  it('essai 2 : « oui » dit à 9 s mais transcrit à 13 s (retard de Gemini) : accepté ; dit à 11 s : refusé', () => {
+    demander(); const fin = t0;
+    attendre(13_000);
+    expect(commandeExamen('Oui.', outils(), fin + 9_000)).toBe(true);
+    expect(termine).toBe(1);
+    oublierAttenteExamen(); termine = 0;
+    demander(); const fin2 = t0;
+    attendre(12_000);
+    expect(commandeExamen('Oui.', outils(), fin2 + 11_000)).toBe(false);
+    expect(termine).toBe(0);
+  });
+  it('essai 2 : un morceau vide (« . ») ou l’écho de la question n’annule pas la confirmation', () => {
+    demander();
+    expect(commandeExamen('.', outils())).toBe(false);
+    expect(commandeExamen('Dites oui pour terminer', outils())).toBe(false); // écho entendu par le micro
+    attendre(2_000);
+    expect(commandeExamen('Oui', outils())).toBe(true);
+    expect(termine).toBe(1);
+  });
+  it('essai 2 : pendant la confirmation, la réponse de Gemini est retenue (confirmationEnAttente)', () => {
+    expect(confirmationEnAttente()).toBe(false);
+    commandeExamen('Terminer la défense', outils());
+    expect(confirmationEnAttente()).toBe(true);
+    attendre(100); socrateParle(); attendre(5_000); socrateAFiniDeParler();
+    commandeExamen('Oui', outils());
+    expect(confirmationEnAttente()).toBe(false);
+    commandeExamen('Terminer la défense', outils()); commandeExamen('Non', outils());
+    expect(confirmationEnAttente()).toBe(false);
+  });
   afterAll(() => vi.restoreAllMocks());
+});
+
+describe('Essai 2, défaut 2 : formules de politesse autour des commandes', () => {
+  it.each([
+    ['Parlez lentement, s’il vous plaît.', 'lentement'],
+    ['Parlez lentement svp', 'lentement'],
+    ['Plus lentement, merci.', 'lentement'],
+    ['Socrate, parlez moins vite, s’il vous plaît', 'lentement'],
+    ['Merci, combien de temps ?', 'temps'],
+    ['Combien de temps, s’il vous plaît ?', 'temps'],
+    ['Excusez-moi, pouvez-vous répéter la question ?', 'repeter'],
+    ['Terminez la défense, merci.', 'terminer'],
+    ['S’il vous plaît, taisez-vous.', 'silence'],
+  ])('%s', (t, c) => expect(reconnaitreExamen(t)).toBe(c));
+  it('les réponses restent des réponses', () => {
+    expect(reconnaitreExamen('Il faut parler lentement aux personnes âgées, merci')).toBeNull();
+    expect(reconnaitreExamen('Merci beaucoup')).toBeNull();
+  });
 });
 
 describe('Défense orale : exécution', () => {

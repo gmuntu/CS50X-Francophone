@@ -5,7 +5,8 @@ import { Mic, Loader2, Square } from 'lucide-react';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 import { startRecorder, uploadVoice } from '@/lib/recorder';
 import { openCamera, snapshot } from '@/lib/camera';
-import { commandeExamen, socrateAFiniDeParler, socrateParle } from '@/lib/commandes-examen';
+import { commandeExamen, confirmationEnAttente, socrateAFiniDeParler, socrateParle } from '@/lib/commandes-examen';
+import { LecteurLive } from '@/lib/lecteur-live';
 import AideCommandes from '@/components/responsable/aide-commandes';
 
 // Défense orale avec Socrate : conversation vocale en direct + transcription écrite (voix enregistrée pour la vérification).
@@ -26,6 +27,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
     fd.append('course', course); fd.append('photo', b, 'visage.jpg'); if (first) fd.append('first', 'true');
     await fetch('/api/formations/projet/photo', { method: 'POST', body: fd }).catch(() => {});
   };
+  useEffect(() => () => lecteurRef.current?.fermer(), []);
   const stopCam = () => {
     timersRef.current.forEach(clearTimeout); timersRef.current = [];
     camRef.current?.getTracks().forEach((t) => t.stop()); camRef.current = null; setCamOn(false);
@@ -33,6 +35,12 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
   useEffect(() => () => stopCam(), []);
   const begin = async () => {
     setMsg('');
+    // Lecteur des réponses prévues : son lecteur audio est créé pendant le clic (règle des navigateurs).
+    try {
+      const AC: typeof AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
+      const ctx = new AC({ sampleRate: 24000 }); ctx.resume?.().catch(() => {});
+      lecteurRef.current?.fermer(); lecteurRef.current = new LecteurLive(ctx);
+    } catch { lecteurRef.current = null; }
     try {
       camRef.current = await openCamera(videoRef.current!);
       setCamOn(true);
@@ -49,6 +57,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
     });
     setSeconds(0);
     start();
+    void lecteurRef.current?.ouvrir();
   };
   // Commandes vocales permises pendant l'examen (« combien de temps ? », « termine la défense »…).
   // Les fonctions changent à chaque rendu : on garde les plus récentes dans des références.
@@ -56,16 +65,17 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
   const secondsRef = useRef(0);
   const envoyerRef = useRef<(t: string, reponse?: boolean) => boolean>(() => false);
   const ajouterRef = useRef<(who: 'eleve' | 'socrate', t: string, o?: { commande?: boolean; nouvelle?: boolean }) => void>(() => {});
-  const micRef = useRef<(coupe: boolean) => void>(() => {});
-  // Réponse PRÉVUE à une commande : dite par la voix du site (jamais par Gemini, qui pourrait ajouter ses
-  // propres mots), micro coupé pendant ce temps (Gemini ne l'entend pas), écrite dans la transcription.
+  // Réponse PRÉVUE à une commande : lue par le lecteur Gemini Live (MÊME voix que Socrate, il ne fait que
+  // lire), jamais inventée par Socrate ; écrite dans la transcription. Le micro reste ouvert : l'élève peut
+  // dire « oui » pendant la question. Lecteur indisponible : voix de l'ordinateur, en secours.
+  const lecteurRef = useRef<LecteurLive | null>(null);
   const fileVoix = useRef<Promise<void>>(Promise.resolve());
   const direPrevu = useCallback((texte: string) => {
     ajouterRef.current('socrate', texte, { commande: true, nouvelle: true });
     fileVoix.current = fileVoix.current.then(async () => {
-      micRef.current(true);
       socrateParle(); // « Voulez-vous terminer ? » : les 10 s pour dire « oui » partent quand cette phrase est finie
       try {
+        if (await lecteurRef.current?.dire(texte)) return;
         const r = await fetch('/api/speech', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: texte }) });
         const d = await r.json().catch(() => null);
         if (d?.audioContent) {
@@ -73,18 +83,19 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
           const a = new Audio(`data:${type};base64,${d.audioContent}`);
           await new Promise<void>((fin) => { a.onended = () => fin(); a.onerror = () => fin(); a.play().catch(() => fin()); });
         }
-      } catch {} finally { micRef.current(false); socrateAFiniDeParler(); }
+      } catch {} finally { socrateAFiniDeParler(); }
     });
   }, []);
-  const surCommande = useCallback((texte: string) => commandeExamen(texte, {
+  const surCommande = useCallback((texte: string, debut: number) => commandeExamen(texte, {
     dire: direPrevu,
     noter: (t) => { envoyerRef.current(t, false); },
     terminer: () => finishRef.current(),
     secondes: () => secondsRef.current,
-  }), [direPrevu]);
-  const { status, error, start, stop, transcript, envoyerTexte, ajouterLigne, couperMicro } = useGeminiLive('', systemPrompt, {
+  }, debut), [direPrevu]);
+  const { status, error, start, stop, transcript, envoyerTexte, ajouterLigne } = useGeminiLive('', systemPrompt, {
     transcript: true,
     surCommande,
+    retenir: confirmationEnAttente,
     onStream: (s) => { try { recRef.current = startRecorder(s); } catch { recRef.current = null; } },
     opening: "Bonjour Socrate, je suis prêt pour la défense orale de mon projet final.",
   });
@@ -106,6 +117,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
     recRef.current = null;
     stopCam();
     stop();
+    lecteurRef.current?.fermer();
     setSending(true);
     setMsg('');
     try {
@@ -129,7 +141,6 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
   secondsRef.current = seconds;
   envoyerRef.current = envoyerTexte;
   ajouterRef.current = ajouterLigne;
-  micRef.current = couperMicro;
 
   const mmss = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
