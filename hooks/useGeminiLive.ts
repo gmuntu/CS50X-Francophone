@@ -256,6 +256,11 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
             const r = retenuRef.current; retenuRef.current = [];
             if (jouer) r.forEach((f) => f());
           };
+          // Phrase de l'élève écrite AVANT la vérification : un « oui » qui envoie la défense y figure (puis marqué).
+          if (opts.transcript && sc?.inputTranscription?.text) {
+            if (Date.now() - dernierMotRef.current > 2000) nouvellePhraseRef.current = true;
+            addLine('eleve', sc.inputTranscription.text, { nouvelle: nouvellePhraseRef.current }); nouvellePhraseRef.current = false;
+          }
           if (opts.surCommande) {
             const verifier = () => {
               if (verifierRef.current) { clearTimeout(verifierRef.current); verifierRef.current = null; }
@@ -278,7 +283,7 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
               const maintenant = Date.now();
               if (maintenant - dernierMotRef.current > 2000) {
                 tourEleveRef.current = ''; commandeFaiteRef.current = false;
-                nouvellePhraseRef.current = true; reponseCommandeRef.current = false;
+                reponseCommandeRef.current = false; // (nouvelle ligne : décidée plus haut, à l'écriture)
                 debutPhraseRef.current = maintenant;
               }
               dernierMotRef.current = maintenant;
@@ -289,7 +294,6 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
             }
             if (sc?.modelTurn && tourEleveRef.current.trim()) verifier();
           }
-          if (opts.transcript && sc?.inputTranscription?.text) { addLine('eleve', sc.inputTranscription.text, { nouvelle: nouvellePhraseRef.current }); nouvellePhraseRef.current = false; }
           // Réponse de Gemini (texte + son). À une commande : coupée (jamais entendue), donc jamais écrite non plus.
           const sortie: (() => void)[] = [];
           const ecrit = sc?.outputTranscription?.text;
@@ -331,5 +335,11 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
 
   useEffect(() => () => stop(), [stop]);
 
-  return { status, error, start, stop, transcript, setTranscript, ajouterLigne: addLine, muted, toggleMute, envoyerTexte, entendu };
+  /** L'application vient de se taire : le prochain mot de l'élève commence une NOUVELLE phrase (jamais collé à
+   *  l'écho de ce qu'elle a dit). */
+  const nouvellePhrase = useCallback(() => {
+    tourEleveRef.current = ''; commandeFaiteRef.current = false; dernierMotRef.current = 0; nouvellePhraseRef.current = true;
+  }, []);
+
+  return { status, error, start, stop, transcript, nouvellePhrase, setTranscript, ajouterLigne: addLine, muted, toggleMute, envoyerTexte, entendu };
 }

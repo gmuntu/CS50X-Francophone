@@ -113,10 +113,39 @@ describe('Précaution 2 : « oui » accepté seulement dans les 10 s après la q
       expect(termine, oui).toBe(1);
     }
   });
-  it('essai 2 : « oui » dit PENDANT la question (micro ouvert) est accepté', () => {
+  it('essai 5 : « oui » entendu PENDANT la question = écho possible → ignoré, rien n’est envoyé', () => {
     commandeExamen('Terminer la défense', outils()); attendre(100); socrateParle(); attendre(3_000);
+    expect(commandeExamen('Oui pour terminer', outils())).toBe(true); // marqué hors note, sans effet
     expect(commandeExamen('Oui.', outils())).toBe(true);
+    expect(termine).toBe(0);
+    attendre(3_000); socrateAFiniDeParler();
+    attendre(1_000);
+    expect(commandeExamen('Oui.', outils())).toBe(true); // le vrai « oui », après la question
     expect(termine).toBe(1);
+  });
+  it('essai 5 : phrase commencée pendant la question mais transcrite après → ignorée', () => {
+    commandeExamen('Terminer la défense', outils()); attendre(100); socrateParle(); const pendant = t0 + 2_000;
+    attendre(6_000); socrateAFiniDeParler(); attendre(500);
+    expect(commandeExamen('Oui', outils(), pendant)).toBe(true);
+    expect(termine).toBe(0);
+    attendre(500);
+    expect(commandeExamen('Oui', outils())).toBe(true);
+    expect(termine).toBe(1);
+  });
+  it('essai 5 : écho transcrit en retard juste après la question (« dites oui pour terminer ») → ignoré', () => {
+    demander(); attendre(800);
+    expect(commandeExamen('Dites oui pour terminer', outils())).toBe(true);
+    expect(commandeExamen('oui pour terminer ou non', outils())).toBe(true);
+    expect(termine).toBe(0);
+    attendre(1_000);
+    expect(commandeExamen('Oui', outils())).toBe(true);
+    expect(termine).toBe(1);
+  });
+  it('essai 5 : après le refus, « Terminez la défense » dit par l’élève (après l’écho) est bien une commande', () => {
+    commandeExamen('Ouvrez la semaine 2', outils()); socrateParle(); attendre(5_000); socrateAFiniDeParler();
+    attendre(4_000);
+    commandeExamen('Terminez la défense', outils());
+    expect(envoyes.at(-1)).toBe(PHRASES_EXAMEN.terminer);
   });
   it('essai 2 : « oui » dit à 9 s mais transcrit à 13 s (retard de Gemini) : accepté ; dit à 11 s : refusé', () => {
     demander(); const fin = t0;
@@ -129,11 +158,10 @@ describe('Précaution 2 : « oui » accepté seulement dans les 10 s après la q
     expect(commandeExamen('Oui.', outils(), fin2 + 11_000)).toBe(false);
     expect(termine).toBe(0);
   });
-  it('essai 2 : un morceau vide (« . ») ou l’écho de la question n’annule pas la confirmation', () => {
+  it('essai 2 : un morceau vide (« . ») n’annule pas la confirmation', () => {
     demander();
     expect(commandeExamen('.', outils())).toBe(false);
-    expect(commandeExamen('Dites oui pour terminer', outils())).toBe(false); // écho entendu par le micro
-    attendre(2_000);
+    attendre(4_000);
     expect(commandeExamen('Oui', outils())).toBe(true);
     expect(termine).toBe(1);
   });

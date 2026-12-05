@@ -63,6 +63,8 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
   // Commandes vocales permises pendant l'examen (« combien de temps ? », « termine la défense »…).
   // Les fonctions changent à chaque rendu : on garde les plus récentes dans des références.
   const finishRef = useRef<() => void>(() => {});
+  // « Oui » : envoi 0,4 s plus tard, le temps que la ligne « Oui » soit écrite et marquée dans la transcription.
+  const finishRef2 = useRef<() => void>(() => {});
   const secondsRef = useRef(0);
   const envoyerRef = useRef<(t: string, reponse?: boolean) => boolean>(() => false);
   const ajouterRef = useRef<(who: 'eleve' | 'socrate', t: string, o?: { commande?: boolean; nouvelle?: boolean }) => void>(() => {});
@@ -71,6 +73,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
   // dire « oui » pendant la question. Lecteur indisponible : voix de l'ordinateur, en secours.
   const lecteurRef = useRef<LecteurLive | null>(null);
   const fileVoix = useRef<Promise<void>>(Promise.resolve());
+  const nouvelleRef = useRef<() => void>(() => {});
   const direPrevu = useCallback((texte: string) => {
     ajouterRef.current('socrate', texte, { commande: true, nouvelle: true });
     fileVoix.current = fileVoix.current.then(async () => {
@@ -84,7 +87,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
           const a = new Audio(`data:${type};base64,${d.audioContent}`);
           await new Promise<void>((fin) => { a.onended = () => fin(); a.onerror = () => fin(); a.play().catch(() => fin()); });
         }
-      } catch {} finally { socrateAFiniDeParler(); }
+      } catch {} finally { socrateAFiniDeParler(); nouvelleRef.current(); }
     });
   }, []);
   const surCommande = useCallback((texte: string, debut: number) => commandeExamen(texte, {
@@ -93,7 +96,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
     terminer: () => finishRef.current(),
     secondes: () => secondsRef.current,
   }, debut), [direPrevu]);
-  const { status, error, start, stop, transcript, envoyerTexte, ajouterLigne } = useGeminiLive('', systemPrompt, {
+  const { status, error, start, stop, transcript, envoyerTexte, ajouterLigne, nouvellePhrase } = useGeminiLive('', systemPrompt, {
     transcript: true,
     surCommande,
     retenir: confirmationEnAttente,
@@ -140,10 +143,12 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
     }
   };
 
-  finishRef.current = () => { void finish(true); };
+  finishRef.current = () => { setTimeout(() => finishRef2.current(), 400); };
+  finishRef2.current = () => { void finish(true); };
   secondsRef.current = seconds;
   envoyerRef.current = envoyerTexte;
   ajouterRef.current = ajouterLigne;
+  nouvelleRef.current = nouvellePhrase;
 
   const mmss = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 

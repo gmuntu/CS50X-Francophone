@@ -64,16 +64,23 @@ const QUESTION_MS = 20_000;
 export const RETARD_TRANSCRIPTION_MS = 8_000;
 let attenteJusqua = 0;
 let derniereDite = '';
+// L'application parle (réponse prévue, lue par le lecteur) : ce que le micro entend alors peut être son ÉCHO
+// (« …dites oui pour terminer ») : ignoré. finParole : moment où elle s'est tue.
+export const ECHO_RETARD_MS = 3_000;
+let parle = false;
+let finParole = 0;
 let delaiDemarre = false;
 let questionEnCours = false;
 
 /** La voix du site commence à parler : après « terminez la défense », c'est la question « Voulez-vous terminer ? ». */
 export function socrateParle() {
+  parle = true;
   if (attenteJusqua && !delaiDemarre && Date.now() <= attenteJusqua) questionEnCours = true;
 }
 /** La voix du site s'est tue : si elle venait de poser la question, le délai de 10 s commence. (Le silence qui
  * suit l'interruption de Socrate par la commande elle-même ne compte pas.) */
 export function socrateAFiniDeParler() {
+  if (parle) { parle = false; finParole = Date.now(); }
   if (questionEnCours && !delaiDemarre && Date.now() <= attenteJusqua) { delaiDemarre = true; attenteJusqua = Date.now() + OUI_MS; }
   questionEnCours = false;
 }
@@ -117,6 +124,11 @@ export function commandeExamen(texte: string, ex: OutilsExamen, debut = Date.now
   // l'application vient de dire (entendue par le micro) non plus.
   const n = normaliser(texte);
   if (!n) return false;
+  // Phrase commencée pendant que l'application parlait : écho possible → ignorée (marquée, hors note, sans
+  // effet). Un « oui » ne compte donc qu'APRÈS la fin de la question « Voulez-vous terminer ? ».
+  if (parle || debut < finParole) return true;
+  // Écho transcrit en retard (morceau de la phrase que l'application vient de dire, juste après) : ignoré aussi.
+  if (n.includes(' ') && derniereDite.includes(n) && debut < finParole + ECHO_RETARD_MS) return true;
   const dire = (t: string) => { derniereDite = normaliser(t); ex.dire(t); };
   // Le « oui » compte s'il a été DIT pendant la question ou dans les 10 s qui suivent (`debut` = premier mot
   // de la phrase) ; sa transcription peut arriver un peu plus tard (au plus RETARD_TRANSCRIPTION_MS).
@@ -164,4 +176,4 @@ export function confirmationEnAttente(): boolean {
 }
 
 /** Pour les tests : oublie une confirmation en attente. */
-export function oublierAttenteExamen() { attenteJusqua = 0; derniereDite = ''; delaiDemarre = false; questionEnCours = false; }
+export function oublierAttenteExamen() { attenteJusqua = 0; derniereDite = ''; parle = false; finParole = 0; delaiDemarre = false; questionEnCours = false; }
