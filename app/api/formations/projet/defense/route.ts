@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { geminiJson } from '@/lib/gemini-json';
 import { defenseOuverte, projectText, STATUTS_DEFENSE_OUVERTE } from '@/lib/courses/final-project';
 import { formationDuCours, refusSiPasInscrit } from '@/lib/acces-formation';
+import { MOTS_MIN_DEFENSE, motsEvalues } from '@/lib/transcription';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -26,8 +27,7 @@ export async function POST(req: Request) {
   // Commandes vocales (« combien de temps ? », « parle plus lentement »…) et réponses de Socrate à ces
   // commandes : gardées dans la transcription (marquées), mais jamais évaluées.
   const evaluee = transcript.filter((l: any) => !l.commande);
-  const studentWords = evaluee.filter((l: any) => l.who === 'eleve').map((l: any) => l.text).join(' ').trim();
-  if (studentWords.split(/\s+/).length < 30) {
+  if (motsEvalues(transcript) < MOTS_MIN_DEFENSE) {
     return NextResponse.json({ error: 'La défense est trop courte : répondez aux questions de Socrate avant de terminer.' }, { status: 400 });
   }
 

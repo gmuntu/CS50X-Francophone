@@ -78,7 +78,6 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
   // Une nouvelle phrase de l'élève (après 2 s de silence) commence une nouvelle ligne : une commande
   // ne marque jamais une réponse dite avant elle. La réponse de Socrate à une commande est marquée aussi.
   const nouvellePhraseRef = useRef(false);
-  const reponseCommandeRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // Micro coupé : la connexion reste ouverte, mais on n'envoie plus le son.
   const [muted, setMuted] = useState(false);
@@ -270,7 +269,6 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
               if (commande) {
                 commandeFaiteRef.current = true; tourEleveRef.current = ''; stopPlayback();
                 if (opts.transcript) {
-                  reponseCommandeRef.current = true;
                   setTranscript((t) => {
                     const i = t.map((l) => l.who).lastIndexOf('eleve');
                     return i < 0 ? t : t.map((l, j) => (j === i ? { ...l, commande: true } : l));
@@ -283,7 +281,6 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
               const maintenant = Date.now();
               if (maintenant - dernierMotRef.current > 2000) {
                 tourEleveRef.current = ''; commandeFaiteRef.current = false;
-                reponseCommandeRef.current = false; // (nouvelle ligne : décidée plus haut, à l'écriture)
                 debutPhraseRef.current = maintenant;
               }
               dernierMotRef.current = maintenant;
@@ -297,7 +294,7 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
           // Réponse de Gemini (texte + son). À une commande : coupée (jamais entendue), donc jamais écrite non plus.
           const sortie: (() => void)[] = [];
           const ecrit = sc?.outputTranscription?.text;
-          if (opts.transcript && ecrit) sortie.push(() => addLine('socrate', ecrit, { commande: reponseCommandeRef.current }));
+          if (opts.transcript && ecrit) sortie.push(() => addLine('socrate', ecrit)); // Socrate (Gemini) : jamais marqué commande (les réponses prévues sont écrites à part)
           for (const p of sc?.modelTurn?.parts ?? []) { const d = p?.inlineData?.data; if (d) sortie.push(() => playChunk(d)); }
           if (sortie.length && !commandeFaiteRef.current) {
             if (opts.retenir?.()) {
