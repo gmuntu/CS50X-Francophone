@@ -27,11 +27,11 @@ const RESPONSABLE = [
 ];
 
 const EXAMEN = [
-  ['« Tais-toi » / « Stop »', 'Socrate se tait et t’écoute'],
-  ['« Répète la question »', ''],
-  ['« Parle plus lentement »', ''],
+  ['« Taisez-vous » / « Stop »', 'Socrate se tait et vous écoute'],
+  ['« Répétez la question »', ''],
+  ['« Parlez plus lentement »', ''],
   ['« Combien de temps ? »', 'temps écoulé depuis le début'],
-  ['« Termine la défense »', 'puis « oui » : la défense est envoyée'],
+  ['« Terminez la défense »', 'puis « oui » dans les 10 secondes : la défense est envoyée'],
 ];
 
 /** Bouton « ? » : les commandes vocales possibles, selon le rôle (élève, ou responsable sur un ordinateur d'école),
@@ -51,7 +51,7 @@ export default function AideCommandes({ mode }: { mode?: 'examen' } = {}) {
         <div className="absolute z-50 right-0 mt-2 w-80 max-h-96 overflow-auto rounded-xl border border-border bg-card p-3 shadow-xl text-xs space-y-2 text-left">
           {mode === 'examen' ? (
             <>
-              <p className="font-bold">Pendant la défense orale, tu peux dire :</p>
+              <p className="font-bold">Pendant la défense orale, vous pouvez dire :</p>
               <ul className="space-y-1">{EXAMEN.map(ligne)}</ul>
               <p className="text-muted-foreground">Ces phrases ne comptent pas dans la note. Les autres commandes (ouvrir une page, carnet…) attendent la fin de la défense.</p>
             </>

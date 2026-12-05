@@ -54,13 +54,35 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
   // Les fonctions changent à chaque rendu : on garde les plus récentes dans des références.
   const finishRef = useRef<() => void>(() => {});
   const secondsRef = useRef(0);
-  const envoyerRef = useRef<(t: string) => boolean>(() => false);
+  const envoyerRef = useRef<(t: string, reponse?: boolean) => boolean>(() => false);
+  const ajouterRef = useRef<(who: 'eleve' | 'socrate', t: string, o?: { commande?: boolean; nouvelle?: boolean }) => void>(() => {});
+  const micRef = useRef<(coupe: boolean) => void>(() => {});
+  // Réponse PRÉVUE à une commande : dite par la voix du site (jamais par Gemini, qui pourrait ajouter ses
+  // propres mots), micro coupé pendant ce temps (Gemini ne l'entend pas), écrite dans la transcription.
+  const fileVoix = useRef<Promise<void>>(Promise.resolve());
+  const direPrevu = useCallback((texte: string) => {
+    ajouterRef.current('socrate', texte, { commande: true, nouvelle: true });
+    fileVoix.current = fileVoix.current.then(async () => {
+      micRef.current(true);
+      socrateParle(); // « Voulez-vous terminer ? » : les 10 s pour dire « oui » partent quand cette phrase est finie
+      try {
+        const r = await fetch('/api/speech', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: texte }) });
+        const d = await r.json().catch(() => null);
+        if (d?.audioContent) {
+          const type = String(d.audioContent).startsWith('UklGR') ? 'audio/wav' : 'audio/mpeg';
+          const a = new Audio(`data:${type};base64,${d.audioContent}`);
+          await new Promise<void>((fin) => { a.onended = () => fin(); a.onerror = () => fin(); a.play().catch(() => fin()); });
+        }
+      } catch {} finally { micRef.current(false); socrateAFiniDeParler(); }
+    });
+  }, []);
   const surCommande = useCallback((texte: string) => commandeExamen(texte, {
-    envoyerTexte: (t) => envoyerRef.current(t),
+    dire: direPrevu,
+    noter: (t) => { envoyerRef.current(t, false); },
     terminer: () => finishRef.current(),
     secondes: () => secondsRef.current,
-  }), []);
-  const { status, error, start, stop, transcript, envoyerTexte } = useGeminiLive('', systemPrompt, {
+  }), [direPrevu]);
+  const { status, error, start, stop, transcript, envoyerTexte, ajouterLigne, couperMicro } = useGeminiLive('', systemPrompt, {
     transcript: true,
     surCommande,
     onStream: (s) => { try { recRef.current = startRecorder(s); } catch { recRef.current = null; } },
@@ -103,11 +125,11 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
     }
   };
 
-  // « Termine la défense » : les 10 secondes pour dire « oui » partent quand Socrate a fini de poser la question.
-  useEffect(() => { if (status === 'speaking') socrateParle(); if (status === 'listening') socrateAFiniDeParler(); }, [status]);
   finishRef.current = () => { void finish(); };
   secondsRef.current = seconds;
   envoyerRef.current = envoyerTexte;
+  ajouterRef.current = ajouterLigne;
+  micRef.current = couperMicro;
 
   const mmss = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 

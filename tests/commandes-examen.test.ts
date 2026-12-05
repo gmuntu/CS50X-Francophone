@@ -16,7 +16,8 @@ vi.mock('@/lib/prisma', () => ({
   },
 }));
 
-import { commandeExamen, oublierAttenteExamen, reconnaitreExamen, socrateAFiniDeParler, socrateParle } from '@/lib/commandes-examen';
+import { commandeExamen, oublierAttenteExamen, PHRASES_EXAMEN, reconnaitreExamen, socrateAFiniDeParler, socrateParle } from '@/lib/commandes-examen';
+import { joindreTexte } from '@/lib/transcription';
 import { POST } from '@/app/api/formations/projet/defense/route';
 
 describe('Défense orale : commandes reconnues', () => {
@@ -65,7 +66,7 @@ describe('Précaution 1 : une commande est une phrase courte qui ne contient que
 
 describe('Précaution 2 : « oui » accepté seulement dans les 10 s après la question', () => {
   let envoyes: string[]; let termine: number; let t0: number;
-  const outils = () => ({ envoyerTexte: (t: string) => { envoyes.push(t); return true; }, terminer: () => { termine++; }, secondes: () => 0 });
+  const outils = () => ({ dire: (t: string) => { envoyes.push(t); }, noter: () => {}, terminer: () => { termine++; }, secondes: () => 0 });
   const attendre = (ms: number) => vi.spyOn(Date, 'now').mockReturnValue((t0 += ms));
   const demander = () => { commandeExamen('Termine la défense', outils()); attendre(100); socrateParle(); attendre(4000); socrateAFiniDeParler(); };
   beforeEach(() => { envoyes = []; termine = 0; t0 = 1_000_000; attendre(0); oublierAttenteExamen(); });
@@ -105,16 +106,16 @@ describe('Précaution 2 : « oui » accepté seulement dans les 10 s après la q
 });
 
 describe('Défense orale : exécution', () => {
-  let envoyes: string[]; let termine: number;
-  const outils = () => ({ envoyerTexte: (t: string) => { envoyes.push(t); return true; }, terminer: () => { termine++; }, secondes: () => 185 });
-  beforeEach(() => { envoyes = []; termine = 0; oublierAttenteExamen(); });
+  let envoyes: string[]; let notes: string[]; let termine: number;
+  const outils = () => ({ dire: (t: string) => { envoyes.push(t); }, noter: (t: string) => { notes.push(t); }, terminer: () => { termine++; }, secondes: () => 185 });
+  beforeEach(() => { envoyes = []; notes = []; termine = 0; oublierAttenteExamen(); });
 
   it('« termine la défense » demande « oui » ; « oui » termine, « non » continue', () => {
     expect(commandeExamen('Termine la défense', outils())).toBe(true);
-    expect(envoyes.at(-1)).toMatch(/Dis « oui » pour terminer/);
+    expect(envoyes.at(-1)).toMatch(/Dites « oui » pour terminer/);
     expect(termine).toBe(0);
     expect(commandeExamen('Non, pas maintenant', outils())).toBe(true);
-    expect(envoyes.at(-1)).toMatch(/on continue/);
+    expect(envoyes.at(-1)).toMatch(/la défense continue/);
     expect(commandeExamen('Oui', outils())).toBe(false); // plus rien en attente : « oui » est une réponse
     expect(commandeExamen("J'ai fini", outils())).toBe(true);
     expect(commandeExamen('Oui, termine', outils())).toBe(true);
@@ -124,12 +125,50 @@ describe('Défense orale : exécution', () => {
     commandeExamen('Combien de temps ?', outils());
     expect(envoyes.at(-1)).toMatch(/La défense dure depuis 3 minutes et 5 secondes/);
     commandeExamen('Parle plus lentement', outils());
-    expect(envoyes.at(-1)).toMatch(/parle plus lentement/);
+    expect(envoyes.at(-1)).toBe("D'accord, je vais parler plus lentement.");
     expect(commandeExamen('Ouvre la semaine 3', outils())).toBe(true);
     expect(envoyes.at(-1)).toMatch(/Pendant la défense orale, je ne peux pas faire cela/);
     expect(commandeExamen('Répète la question', outils())).toBe(false);
     expect(commandeExamen('Mon projet aide les élèves à réviser', outils())).toBe(false);
     expect(termine).toBe(0);
+  });
+
+  it('défaut 1 : seule la réponse prévue parle ; Gemini ne reçoit qu’une note silencieuse', () => {
+    for (const t of ['Ouvrez la semaine 2', 'Terminez la défense', 'Non', 'Combien de temps ?', 'Taisez-vous', 'Parlez plus lentement']) {
+      envoyes = []; notes = [];
+      expect(commandeExamen(t, outils()), t).toBe(true);
+      expect(envoyes, t).toHaveLength(1); // une seule phrase, la phrase prévue
+      expect(Object.values(PHRASES_EXAMEN).some((p) => (typeof p === 'function' ? p(185) : p) === envoyes[0]), t).toBe(true);
+      expect(notes, t).toHaveLength(1);
+      expect(notes[0], t).toMatch(/^\[NOTE DE L'APPLICATION — ne réponds pas/);
+      expect(notes[0], t).not.toMatch(/Dis à l'élève/);
+    }
+    // Après « terminez la défense », Gemini est prévenu de ne pas dire que la défense est terminée.
+    commandeExamen('Terminez la défense', outils());
+    expect(notes.at(-1)).toMatch(/ne dis surtout pas que la défense est terminée/);
+  });
+
+  it('défaut 2 : vouvoiement dans toutes les phrases de la défense', () => {
+    const phrases = Object.values(PHRASES_EXAMEN).map((p) => (typeof p === 'function' ? p(185) : p));
+    for (const p of phrases) expect(p, p).not.toMatch(/\b(tu|te|toi|ton|ta|tes|dis|veux|termine)\b|\bt['’]/i);
+    expect(PHRASES_EXAMEN.terminer).toMatch(/Voulez-vous terminer/);
+    // et les formes au « vous » de l'élève sont reconnues
+    expect(reconnaitreExamen('Terminez la défense')).toBe('terminer');
+    expect(reconnaitreExamen('Taisez-vous')).toBe('silence');
+    expect(reconnaitreExamen('Répétez la question, s’il vous plaît')).toBe('repeter');
+    expect(reconnaitreExamen('Pouvez-vous parler plus lentement ?')).toBe('lentement');
+  });
+});
+
+describe('Défaut 3 : une espace entre deux phrases de la transcription', () => {
+  it('joindreTexte', () => {
+    expect(joindreTexte('Il semble que vous ayez répondu à côté.', 'Pendant la défense…')).toBe('Il semble que vous ayez répondu à côté. Pendant la défense…');
+    expect(joindreTexte('Bien !', 'Question 2')).toBe('Bien ! Question 2');
+    expect(joindreTexte('Bonjour', ' Paul')).toBe('Bonjour Paul');
+    expect(joindreTexte('Bon', 'jour')).toBe('Bonjour'); // morceaux d'un même mot
+    expect(joindreTexte('Fin.', ' Suite')).toBe('Fin. Suite');
+    expect(joindreTexte('3.', '5')).toBe('3.5'); // nombre coupé en deux morceaux
+    expect(joindreTexte('à 10:', '30')).toBe('à 10:30');
   });
 });
 

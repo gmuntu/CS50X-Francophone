@@ -1,5 +1,6 @@
 'use client';
 
+import { joindreTexte } from '@/lib/transcription';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CONSIGNE_SOCRATE_VOCAL } from '@/lib/socrate-vocal';
 
@@ -67,7 +68,7 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
     if (!text) return;
     setTranscript((t) => {
       const last = t[t.length - 1];
-      if (last && last.who === who && !!last.commande === !!o.commande && !o.nouvelle) return [...t.slice(0, -1), { ...last, text: last.text + text }];
+      if (last && last.who === who && !!last.commande === !!o.commande && !o.nouvelle) return [...t.slice(0, -1), { ...last, text: joindreTexte(last.text, text) }];
       return [...t, o.commande ? { who, text, commande: true } : { who, text }];
     });
   }, []);
@@ -272,7 +273,8 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
           }
           if (opts.transcript) {
             if (sc?.inputTranscription?.text) { addLine('eleve', sc.inputTranscription.text, { nouvelle: nouvellePhraseRef.current }); nouvellePhraseRef.current = false; }
-            if (sc?.outputTranscription?.text) addLine('socrate', sc.outputTranscription.text, { commande: reponseCommandeRef.current });
+            // Réponse de Gemini à une commande : coupée (jamais entendue), donc jamais écrite non plus.
+            if (sc?.outputTranscription?.text && !commandeFaiteRef.current) addLine('socrate', sc.outputTranscription.text, { commande: reponseCommandeRef.current });
           }
           for (const p of sc?.modelTurn?.parts ?? []) {
             if (p?.inlineData?.data && !commandeFaiteRef.current) playChunk(p.inlineData.data);
@@ -306,5 +308,8 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
 
   useEffect(() => () => stop(), [stop]);
 
-  return { status, error, start, stop, transcript, setTranscript, muted, toggleMute, envoyerTexte, entendu };
+  // Micro coupé pendant que le site parle lui-même (réponse prévue à une commande) : Gemini ne l'entend pas.
+  const couperMicro = useCallback((coupe: boolean) => { mutedRef.current = coupe; setMuted(coupe); }, []);
+
+  return { status, error, start, stop, transcript, setTranscript, ajouterLigne: addLine, muted, toggleMute, couperMicro, envoyerTexte, entendu };
 }

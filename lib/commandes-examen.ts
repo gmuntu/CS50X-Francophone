@@ -7,7 +7,7 @@ import { normaliser, reconnaitreCommande, reponseConfirmation } from '@/lib/comm
 export type CommandeExamen = 'silence' | 'repeter' | 'lentement' | 'temps' | 'terminer' | 'confirmer' | 'refuser' | 'interdite';
 
 export const MOTS_MAX = 8;
-const PREFIXE = /^((ok|bon|alors|euh|dis|socrate|s il te plait) )*(est ce que )?((tu peux|peux tu|pourrais tu|tu pourrais) )?/;
+const PREFIXE = /^((ok|bon|alors|euh|dis|dites|socrate|s il te plait|s il vous plait) )*(est ce que )?((tu peux|peux tu|pourrais tu|tu pourrais|vous pouvez|pouvez vous|pourriez vous|vous pourriez) )?/;
 const FIN = / (s il te plait|s il vous plait|stp|svp|merci|socrate)$/;
 
 /**
@@ -27,10 +27,11 @@ export function reconnaitreExamen(texte: string, attente = false): CommandeExame
   if (!p || p.split(' ').length > MOTS_MAX) return null;
   p = p.replace(PREFIXE, '').replace(FIN, '').replace(FIN, '').trim();
   if (!p) return null;
-  if (/^((termine|terminer|finis|finir|arrete|arreter|clos|cloture|cloturer|on termine|on arrete|je veux terminer|je voudrais terminer)( la| ma| cette)? (defense|soutenance|examen|epreuve)( orale)?|fin de (la )?(defense|soutenance|l examen)( orale)?|j ai (fini|termine)( ma defense| ma soutenance| l examen| mon examen)?|c est (fini|termine) pour moi)$/.test(p)) return 'terminer';
+  if (/^((termine|terminez|terminer|finis|finissez|finir|arrete|arretez|arreter|clos|cloture|cloturez|cloturer|on termine|on arrete|je veux terminer|je voudrais terminer)( la| ma| cette)? (defense|soutenance|examen|epreuve)( orale)?|fin de (la )?(defense|soutenance|l examen)( orale)?|j ai (fini|termine)( ma defense| ma soutenance| l examen| mon examen)?|c est (fini|termine) pour moi)$/.test(p)) return 'terminer';
+  if (/^(taisez vous|tais toi|arretez|arrete|stop|silence|chut|stop silence)$/.test(p)) return 'silence';
   if (/^(combien de (temps|minutes)|depuis combien de temps|ca fait combien de temps|il (me |nous )?reste combien de temps|quel est le temps|on en est a combien de temps)( (ca fait|il reste|j ai parle|on a parle|que je parle|que ca dure|deja|encore|ecoule))*$/.test(p)) return 'temps';
   if (/^((parle|parlez|parler)( un peu)? (plus lentement|moins vite|plus doucement)|(plus lentement|moins vite|doucement))$/.test(p)) return 'lentement';
-  if (/^(repete|repeter|repetez|redis|redire)( (la|ta|cette|ma) (question|phrase|derniere question))?( encore)?$/.test(p)) return 'repeter';
+  if (/^(repete|repeter|repetez|redis|redites|redire)( (la|ta|cette|ma) (question|phrase|derniere question))?( encore)?$/.test(p)) return 'repeter';
   const c = reconnaitreCommande(texte);
   if (!c) return null;
   switch (c.action) {
@@ -51,19 +52,22 @@ let attenteJusqua = 0;
 let delaiDemarre = false;
 let questionEnCours = false;
 
-/** Socrate commence à parler : après « termine la défense », c'est sa question « Dis oui pour terminer ». */
+/** La voix du site commence à parler : après « terminez la défense », c'est la question « Voulez-vous terminer ? ». */
 export function socrateParle() {
   if (attenteJusqua && !delaiDemarre && Date.now() <= attenteJusqua) questionEnCours = true;
 }
-/** Socrate s'est tu : s'il venait de poser la question, le délai de 10 s commence. (Le silence qui suit
- * l'interruption de Socrate par la commande elle-même ne compte pas.) */
+/** La voix du site s'est tue : si elle venait de poser la question, le délai de 10 s commence. (Le silence qui
+ * suit l'interruption de Socrate par la commande elle-même ne compte pas.) */
 export function socrateAFiniDeParler() {
   if (questionEnCours && !delaiDemarre && Date.now() <= attenteJusqua) { delaiDemarre = true; attenteJusqua = Date.now() + OUI_MS; }
   questionEnCours = false;
 }
 
 export type OutilsExamen = {
-  envoyerTexte: (t: string) => boolean;
+  /** Dit une phrase PRÉVUE avec la voix du site (jamais par Gemini) et l'écrit dans la transcription (« commande »). */
+  dire: (t: string) => void;
+  /** Note silencieuse pour Gemini (il ne répond pas) : la phrase de l'élève était une commande. */
+  noter: (t: string) => void;
   /** Termine et envoie la défense (comme le bouton « Terminer »). */
   terminer: () => void;
   /** Temps écoulé depuis le début de la défense, en secondes. */
@@ -76,10 +80,22 @@ const duree = (s: number) => {
   return `${m} minute${m > 1 ? 's' : ''}${r ? ` et ${r} seconde${r > 1 ? 's' : ''}` : ''}`;
 };
 
+/** Phrases dites pendant la défense (vouvoiement, comme Socrate pendant l'examen). */
+export const PHRASES_EXAMEN = {
+  silence: "D'accord, je vous écoute.",
+  lentement: "D'accord, je vais parler plus lentement.",
+  temps: (s: number) => `La défense dure depuis ${duree(Math.max(0, Math.round(s)))}.`,
+  terminer: 'Voulez-vous terminer la défense et l’envoyer ? Dites « oui » pour terminer, ou « non » pour continuer.',
+  refuser: "D'accord, la défense continue.",
+  interdite: 'Pendant la défense orale, je ne peux pas faire cela. Dites « terminez la défense » d’abord.',
+};
+const NOTE = "[NOTE DE L'APPLICATION — ne réponds pas à cette note] La dernière phrase de l'élève était une commande pour l'application, pas une réponse à ta question : ignore-la et ne la commente pas. L'application lui a déjà répondu. Continue la défense normalement quand il reprendra la parole.";
+
 /**
  * Pendant la défense orale : la phrase de l'élève est-elle une commande ? Si oui, elle est exécutée et la
- * fonction renvoie true (le son de Socrate est coupé, la phrase est marquée « commande » dans la transcription).
- * « Répète » est laissé à Socrate, qui redit sa question (false).
+ * fonction renvoie true : la réponse de Gemini est coupée, seule la réponse prévue est dite (voix du site),
+ * et la phrase est marquée « commande » dans la transcription. Gemini ne reçoit qu'une note silencieuse.
+ * « Répétez » est laissé à Socrate, qui redit sa question (false).
  */
 export function commandeExamen(texte: string, ex: OutilsExamen): boolean {
   const attente = Date.now() <= attenteJusqua;
@@ -87,22 +103,22 @@ export function commandeExamen(texte: string, ex: OutilsExamen): boolean {
   // Une confirmation attendue ne survit pas à une autre phrase (ni au délai dépassé).
   if (c !== 'confirmer' && c !== 'refuser') attenteJusqua = 0;
   if (!c || c === 'repeter') return false;
-  const dire = (t: string, suite = 'Puis attends que l’élève parle.') =>
-    ex.envoyerTexte(`[COMMANDE] Dis à l'élève, mot pour mot et sans rien ajouter : « ${t} » ${suite}`);
   switch (c) {
     case 'silence':
-      dire("D'accord, je t'écoute.");
+      ex.noter(NOTE); ex.dire(PHRASES_EXAMEN.silence);
       return true;
     case 'lentement':
-      ex.envoyerTexte("[COMMANDE] L'élève te demande de parler plus lentement. Jusqu'à la fin de la défense, parle plus lentement, avec des phrases courtes. Redis maintenant ta dernière question, plus lentement.");
+      ex.noter(`${NOTE} L'élève demande que tu parles plus lentement : jusqu'à la fin de la défense, parle plus lentement, avec des phrases courtes.`);
+      ex.dire(PHRASES_EXAMEN.lentement);
       return true;
     case 'temps':
-      dire(`La défense dure depuis ${duree(Math.max(0, Math.round(ex.secondes())))}.`, 'Puis reprends la défense là où elle en était.');
+      ex.noter(NOTE); ex.dire(PHRASES_EXAMEN.temps(ex.secondes()));
       return true;
     case 'terminer':
       attenteJusqua = Date.now() + QUESTION_MS + OUI_MS;
       delaiDemarre = false; questionEnCours = false;
-      dire('Tu veux terminer la défense et l’envoyer ? Dis « oui » pour terminer, ou « non » pour continuer.');
+      ex.noter(`${NOTE} Elle demande si l'élève veut terminer la défense : ne dis surtout pas que la défense est terminée.`);
+      ex.dire(PHRASES_EXAMEN.terminer);
       return true;
     case 'confirmer':
       attenteJusqua = 0;
@@ -110,10 +126,10 @@ export function commandeExamen(texte: string, ex: OutilsExamen): boolean {
       return true;
     case 'refuser':
       attenteJusqua = 0;
-      dire("D'accord, on continue.", 'Puis reprends la défense là où elle en était.');
+      ex.noter(`${NOTE} L'élève a choisi de continuer la défense.`); ex.dire(PHRASES_EXAMEN.refuser);
       return true;
     case 'interdite':
-      dire('Pendant la défense orale, je ne peux pas faire cela. Dis « termine la défense » d’abord.', 'Puis reprends la défense là où elle en était.');
+      ex.noter(NOTE); ex.dire(PHRASES_EXAMEN.interdite);
       return true;
   }
 }
