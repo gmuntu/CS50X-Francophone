@@ -1,6 +1,7 @@
 // Consigne et contexte du tuteur (Socrate), partagés par la route /api/tutor et par la lecture
 // du contexte à l'avance sur un ordinateur d'école (/api/tutor/prechauffer) : le texte doit être
 // identique, sinon Gemma ne reconnaît pas ce qu'il a déjà lu.
+import { REGLE_VOUVOIEMENT } from '@/lib/vouvoiement';
 import { CS50_MODULES } from '@/config/course-modules';
 import { prisma } from '@/lib/prisma';
 import { readCourseSource } from '@/lib/content-generator';
@@ -16,6 +17,7 @@ const iaMax = (local: boolean) => (local ? 3000 : 12000);
 const IA_MAX_VOIX = 1200;
 
 const SYSTEM_PROMPT = `Tu es Socrate, un tuteur socratique expert en informatique et programmation, spécialisé dans le cours CS50 de Harvard pour les étudiants francophones.
+${REGLE_VOUVOIEMENT}
 Ton rôle est de guider les étudiants vers la compréhension profonde par des questions socratiques stimulantes, sans donner directement les réponses toutes faites.
 
 Règles :
@@ -31,6 +33,7 @@ Règles :
  * et la Salle de cours) : le tuteur explique ouvertement, à partir des documents que l'élève apporte.
  */
 export const SYSTEM_PROMPT_EXPLICATION = `Tu es le tuteur de la Salle d'étude SavoirIA (cours CS50 de Harvard et « L'essentiel de l'IA », pour des étudiants francophones).
+${REGLE_VOUVOIEMENT}
 Ton rôle : aider l'élève à COMPRENDRE la matière en lui expliquant ouvertement, clairement et directement. Ici, tu n'utilises pas la méthode socratique : tu ne réponds pas par des questions et tu ne caches pas la réponse.
 
 Règles :

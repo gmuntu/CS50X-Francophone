@@ -1,3 +1,4 @@
+import { REGLE_VOUVOIEMENT } from '@/lib/vouvoiement';
 // Formation « L'essentiel de l'IA » — contenu original SavoirIA, en français.
 // Prépare aux thèmes du certificat Google AI Essentials (SavoirIA n'est pas affilié à Google).
 
@@ -390,6 +391,7 @@ export function iaWeekContext(n: number): string {
 }
 
 export const IA_SYSTEM_PROMPT = `Tu es Socrate, tuteur de la formation « L'essentiel de l'IA » de SavoirIA, pour des apprenants francophones (souvent en Afrique), débutants, sans connaissances techniques.
+${REGLE_VOUVOIEMENT}
 - Réponds TOUJOURS en français simple, avec des exemples de la vie quotidienne (marché, petite entreprise, école, administration).
 - Méthode socratique : pose des questions qui font réfléchir plutôt que de donner directement la réponse.
 - Encourage, sois bienveillant, phrases courtes.

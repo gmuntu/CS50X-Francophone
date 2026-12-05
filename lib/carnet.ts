@@ -146,9 +146,9 @@ export async function phraseCarnet(userId: string): Promise<string> {
   const { lignes, notes } = await lignesCarnet(userId);
   const sansNotes = lignes.filter((l) => !l.startsWith("Notes de l'élève"));
   const morceaux = [...sansNotes];
-  if (notes.length) morceaux.push(`Tu m'as demandé de retenir : ${notes.slice(-5).map((n) => n.texte).join(' ; ')}.`);
-  if (!morceaux.length) return "Je ne sais encore presque rien de toi. Dis-moi « retiens que… » pour que je note quelque chose.";
-  return `Voici ce que je sais de toi. ${morceaux.join(' ')} Tu peux me dire « oublie ça » pour effacer ta dernière note.`;
+  if (notes.length) morceaux.push(`Vous m'avez demandé de retenir : ${notes.slice(-5).map((n) => n.texte).join(' ; ')}.`);
+  if (!morceaux.length) return "Je ne sais encore presque rien de vous. Dites-moi « retenez que… » pour que je note quelque chose.";
+  return `Voici ce que je sais de vous. ${morceaux.join(' ')} Vous pouvez me dire « oubliez ça » pour effacer votre dernière note.`;
 }
 
 

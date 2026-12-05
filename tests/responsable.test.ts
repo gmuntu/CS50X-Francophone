@@ -167,8 +167,8 @@ describe('Responsable : PIN tapé, puis « oui » à voix haute', () => {
     // PIN tapé : on attend « oui »
     pinTape = '482916';
     await executerCommande({ action: 'responsable_action', quoi: 'installer_cle' }, outils);
-    expect(dits).toContain("Pour installer la mise à jour depuis la clé USB, tape ton code PIN à l'écran.");
-    expect(dits.at(-1)).toBe('Je vais installer la mise à jour depuis la clé USB. Dis « oui » pour commencer.');
+    expect(dits).toContain("Pour installer la mise à jour depuis la clé USB, tapez votre code PIN à l'écran.");
+    expect(dits.at(-1)).toBe('Je vais installer la mise à jour depuis la clé USB. Dites « oui » pour commencer.');
     expect(appels.some((a) => a.corps)).toBe(false); // rien n'est lancé avant le « oui »
     const oui = reconnaitreIci('Oui');
     expect(oui).toEqual({ action: 'confirmer' });

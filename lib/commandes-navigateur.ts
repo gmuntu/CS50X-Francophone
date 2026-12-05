@@ -79,9 +79,9 @@ async function carnet(corps?: Record<string, unknown>): Promise<string> {
       ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps), signal: AbortSignal.timeout(10_000) }
       : { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
     const d = await r.json().catch(() => ({}));
-    return String(d?.phrase ?? d?.erreur ?? "Je n'arrive pas à ouvrir ton carnet pour le moment.");
+    return String(d?.phrase ?? d?.erreur ?? "Je n'arrive pas à ouvrir votre carnet pour le moment.");
   } catch {
-    return "Je n'arrive pas à ouvrir ton carnet pour le moment.";
+    return "Je n'arrive pas à ouvrir votre carnet pour le moment.";
   }
 }
 
@@ -153,7 +153,7 @@ async function progression(): Promise<{ phrase: string; adresse?: string } | nul
   try {
     const r = await fetch(`/api/tutor/progression?cours=${coursCourant() === IA ? IA : 'cs50x'}`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) return { phrase: String(d?.erreur ?? 'Je ne trouve pas ta progression pour le moment.') };
+    if (!r.ok) return { phrase: String(d?.erreur ?? 'Je ne trouve pas votre progression pour le moment.') };
     return { phrase: String(d?.phrase ?? ''), adresse: typeof d?.adresse === 'string' && /^\/(?![/\\])/.test(d.adresse) ? d.adresse : undefined };
   } catch {
     return null;
@@ -166,7 +166,7 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
       return { finir: true };
 
     case 'repeter':
-      if (!rejouer()) dire("Je n'ai encore rien dit. Pose-moi ta question.");
+      if (!rejouer()) dire("Je n'ai encore rien dit. Posez-moi votre question.");
       return {};
 
     case 'ouvrir_semaine': {
@@ -193,7 +193,7 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
 
     case 'lancer_video': {
       const v = video();
-      if (!v) { dire("Il n'y a pas de vidéo sur cette page. Dis « ouvre la semaine » suivi de son numéro."); return {}; }
+      if (!v) { dire("Il n'y a pas de vidéo sur cette page. Dites « ouvrez la semaine » suivi de son numéro."); return {}; }
       dire('Je lance la vidéo.');
       return { apres: v.lancer, finir: true };
     }
@@ -208,14 +208,14 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
 
     case 'ou_j_en_suis': {
       const p = await progression();
-      dire(p?.phrase || 'Je ne trouve pas ta progression pour le moment.');
+      dire(p?.phrase || 'Je ne trouve pas votre progression pour le moment.');
       return {};
     }
 
     case 'reprendre': {
       const p = await progression();
-      if (!p?.adresse) { dire(p?.phrase || 'Je ne trouve pas ta progression pour le moment.'); return {}; }
-      if (p.adresse === window.location.pathname) { dire(`Tu y es déjà. ${p.phrase}`); return {}; }
+      if (!p?.adresse) { dire(p?.phrase || 'Je ne trouve pas votre progression pour le moment.'); return {}; }
+      if (p.adresse === window.location.pathname) { dire(`Vous y êtes déjà. ${p.phrase}`); return {}; }
       dire(`On reprend. ${p.phrase}`);
       return page(p.adresse);
     }
@@ -234,7 +234,7 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
 
     case 'carnet_oublier_tout':
       attendre({ type: 'oublier_tout' });
-      dire("Tu veux vraiment que j'oublie toutes tes notes ? Tes quiz et ta progression ne changent pas. Dis « oui » pour confirmer.");
+      dire("Voulez-vous vraiment que j'oublie toutes vos notes ? Vos quiz et votre progression ne changent pas. Dites « oui » pour confirmer.");
       return {};
 
     case 'confirmer': {
@@ -242,7 +242,7 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
       const encore = Date.now() <= confirmationJusqua;
       oublierAttente();
       if (!a) return {};
-      if (!encore) { dire("C'était trop long : je n'ai rien fait. Redis la commande si tu veux recommencer."); return {}; }
+      if (!encore) { dire("C'était trop long : je n'ai rien fait. Redites la commande si vous voulez recommencer."); return {}; }
       if (a.type === 'oublier_tout') { dire(await carnet({ action: 'oublier_tout' })); return {}; }
       const r = await responsable({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: a.quoi, pin: a.pin }) });
       dire(r.phrase);
@@ -262,11 +262,11 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
       // Rôle vérifié d'abord (sinon, inutile de demander un PIN), puis PIN au clavier, puis « oui » à voix haute.
       const droit = await responsable(undefined, 'suivi');
       if (!droit.ok) { dire(droit.phrase); return {}; }
-      dire(`Pour ${NOMS_ACTIONS[c.quoi]}, tape ton code PIN à l'écran.`);
+      dire(`Pour ${NOMS_ACTIONS[c.quoi]}, tapez votre code PIN à l'écran.`);
       const pin = await demanderPin(`Code PIN pour ${NOMS_ACTIONS[c.quoi]}`);
       if (!pin) { dire("D'accord, je n'ai rien fait."); return {}; }
       attendre({ type: 'responsable', quoi: c.quoi, pin });
-      dire(`Je vais ${NOMS_ACTIONS[c.quoi]}. Dis « oui » pour commencer.`);
+      dire(`Je vais ${NOMS_ACTIONS[c.quoi]}. Dites « oui » pour commencer.`);
       return {};
     }
 

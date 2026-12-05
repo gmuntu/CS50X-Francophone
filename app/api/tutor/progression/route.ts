@@ -13,7 +13,7 @@ import { passedWeeks } from '@/lib/courses/progress';
 export async function GET(request: Request) {
   const session = await auth();
   const userId = session?.user?.id;
-  if (!userId) return Response.json({ erreur: 'Connecte-toi pour suivre ta progression.' }, { status: 401 });
+  if (!userId) return Response.json({ erreur: 'Connectez-vous pour suivre votre progression.' }, { status: 401 });
   const cours = new URL(request.url).searchParams.get('cours') === IA_SLUG ? IA_SLUG : 'cs50x';
 
   if (cours === IA_SLUG) {
@@ -23,8 +23,8 @@ export async function GET(request: Request) {
     const suivante = semaines.find((w) => !reussies.has(w.n));
     return Response.json({
       phrase: suivante
-        ? `Tu as réussi ${faites} semaine${faites > 1 ? 's' : ''} sur ${semaines.length} de L'essentiel de l'IA. La prochaine est la semaine ${suivante.n} : ${suivante.title}.`
-        : `Bravo : tu as réussi toutes les semaines de L'essentiel de l'IA !`,
+        ? `Vous avez réussi ${faites} semaine${faites > 1 ? 's' : ''} sur ${semaines.length} de L'essentiel de l'IA. La prochaine est la semaine ${suivante.n} : ${suivante.title}.`
+        : `Bravo : vous avez réussi toutes les semaines de L'essentiel de l'IA !`,
       adresse: `/formations/${IA_SLUG}/semaine/${(suivante ?? semaines[semaines.length - 1])?.n ?? 1}`,
     });
   }
@@ -36,8 +36,8 @@ export async function GET(request: Request) {
   const titre = (m: (typeof CS50_PROGRAMME)[number]) => m.title.replace(/^Semaine [^:]+:\s*/, '');
   return Response.json({
     phrase: suivante
-      ? `Tu as terminé ${faites} semaine${faites > 1 ? 's' : ''} sur ${CS50_PROGRAMME.length} de CS50. La prochaine est la semaine ${numeroModule(suivante)?.replace('½', ' et demie')} : ${titre(suivante)}.`
-      : `Bravo : tu as terminé toutes les semaines de CS50 ! Il te reste le projet final.`,
+      ? `Vous avez terminé ${faites} semaine${faites > 1 ? 's' : ''} sur ${CS50_PROGRAMME.length} de CS50. La prochaine est la semaine ${numeroModule(suivante)?.replace('½', ' et demie')} : ${titre(suivante)}.`
+      : `Bravo : vous avez terminé toutes les semaines de CS50 ! Il vous reste le projet final.`,
     adresse: `/courses/cs50x/lessons/${(suivante ?? CS50_PROGRAMME[CS50_PROGRAMME.length - 1]).id}`,
   });
 }
