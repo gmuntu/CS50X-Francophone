@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { CLE_SUIVI } from '@/lib/suivi-action';
+import { CLE_SUIVI, tempsRestant } from '@/lib/suivi-action';
 
-type Etat = { action: string; debut: string; etapes: string[]; fini: boolean; ok: boolean | null; message: string };
+type Etat = { action: string; debut: string; maj?: string; etapes: string[]; progression: number | null; fini: boolean; ok: boolean | null; message: string };
+
+const PALIERS: [number, string][] = [[25, 'Un quart est fait.'], [50, 'La moitié est faite.'], [75, 'Les trois quarts sont faits.']];
 
 /**
  * Avancement d'une action du responsable informatique (installation par clé USB…), affiché et dit à voix haute.
@@ -15,8 +17,9 @@ export default function SuiviAction() {
   const [actif, setActif] = useState(false);
   const file = useRef<Promise<void>>(Promise.resolve());
 
-  const lire = () => { try { return JSON.parse(localStorage.getItem(CLE_SUIVI) || 'null') as { depuis: number; dites: number } | null; } catch { return null; } };
-  const ecrire = (v: { depuis: number; dites: number } | null) => { try { v ? localStorage.setItem(CLE_SUIVI, JSON.stringify(v)) : localStorage.removeItem(CLE_SUIVI); } catch {} };
+  type Suivi = { depuis: number; dites: number; palier?: number };
+  const lire = () => { try { return JSON.parse(localStorage.getItem(CLE_SUIVI) || 'null') as Suivi | null; } catch { return null; } };
+  const ecrire = (v: Suivi | null) => { try { v ? localStorage.setItem(CLE_SUIVI, JSON.stringify(v)) : localStorage.removeItem(CLE_SUIVI); } catch {} };
 
   const dire = (texte: string) => {
     file.current = file.current.then(async () => {
@@ -55,7 +58,10 @@ export default function SuiviAction() {
         const nouvelles = e.etapes.slice(suivi.dites);
         nouvelles.forEach(dire);
         if (e.fini) { dire(e.message); ecrire(null); setActif(false); return; }
-        ecrire({ ...suivi, dites: e.etapes.length });
+        // Paliers dits à voix haute (un quart, la moitié, trois quarts), une seule fois chacun.
+        let palier = suivi.palier ?? 0;
+        for (const [p, phrase] of PALIERS) if (e.progression !== null && e.progression >= p && palier < p) { palier = p; if (!nouvelles.length) dire(phrase); }
+        ecrire({ ...suivi, dites: e.etapes.length, palier });
       } catch {
         setAttente(true);
       }
@@ -73,6 +79,17 @@ export default function SuiviAction() {
         {etat?.fini && <button type="button" onClick={() => setEtat(null)} className="text-xs underline text-muted-foreground">Fermer</button>}
       </div>
       {attente && <p className="text-amber-700">Le site redémarre… je reprends dès qu&apos;il répond.</p>}
+      {etat && etat.progression !== null && (
+        <div className="space-y-1">
+          <div className="h-3 w-full rounded-full bg-muted overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={etat.progression} aria-label="Avancement">
+            <div className={`h-full transition-all duration-700 ${etat.fini && !etat.ok ? 'bg-rose-500' : 'bg-primary'}`} style={{ width: `${etat.progression}%` }} />
+          </div>
+          <p className="text-xs flex justify-between">
+            <span className="font-bold">{etat.progression} %</span>
+            {!etat.fini && <span className="text-muted-foreground">{tempsRestant(etat.debut, Date.now(), etat.progression) ? `Encore ${tempsRestant(etat.debut, Date.now(), etat.progression)}` : 'Calcul du temps restant…'}</span>}
+          </p>
+        </div>
+      )}
       {etat && (
         <ul className="space-y-1 text-xs text-muted-foreground">
           {etat.etapes.map((x, i) => <li key={i}>• {x}</li>)}

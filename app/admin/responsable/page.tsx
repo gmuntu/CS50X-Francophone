@@ -33,6 +33,12 @@ export default async function ResponsablePage() {
               <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
                 <p className="font-bold">Action en cours : {etat.action}</p>
                 <p>{etat.message}</p>
+                {etat.progression !== null && (
+                  <div className="mt-2 h-3 w-full rounded-full bg-amber-100 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={etat.progression}>
+                    <div className="h-full bg-amber-500" style={{ width: `${etat.progression}%` }} />
+                  </div>
+                )}
+                {etat.progression !== null && <p className="text-xs mt-1">{etat.progression} %</p>}
               </div>
             )}
             <section className="space-y-2">

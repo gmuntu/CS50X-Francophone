@@ -200,3 +200,19 @@ describe('Responsable : PIN tapé, puis « oui » à voix haute', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('Responsable : barre de progression', () => {
+  it("le pourcentage est lu dans etat.json (borné de 0 à 100) et le temps restant est estimé", async () => {
+    writeFileSync(path.join(DOSSIER, 'etat.json'), JSON.stringify({ action: 'installer-cle', debut: '2026-12-04T10:00:00Z', maj: '', etapes: [], progression: 140, fini: false, ok: null, message: '' }));
+    expect((await (await GET(new Request('http://x/api/responsable?info=suivi'))).json()).etat.progression).toBe(100);
+    writeFileSync(path.join(DOSSIER, 'etat.json'), JSON.stringify({ action: 'revenir', debut: '2026-12-04T10:00:00Z', maj: '', etapes: [], progression: null, fini: false, ok: null, message: '' }));
+    expect((await (await GET(new Request('http://x/api/responsable?info=suivi'))).json()).etat.progression).toBeNull();
+    const { tempsRestant } = await import('@/lib/suivi-action');
+    const debut = '2026-12-04T10:00:00Z', t0 = new Date(debut).getTime();
+    expect(tempsRestant(debut, t0 + 10 * 60_000, 25)).toBe('environ 30 minutes');
+    expect(tempsRestant(debut, t0 + 40 * 60_000, 20)).toBe('environ 2 h 40');
+    expect(tempsRestant(debut, t0 + 60_000, 99)).toBe('moins d’une minute');
+    expect(tempsRestant(debut, t0 + 60_000, 1)).toBe(''); // trop tôt pour estimer
+    expect(tempsRestant(debut, t0 + 60_000, null)).toBe('');
+  });
+});

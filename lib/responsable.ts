@@ -73,7 +73,7 @@ export function lancerAction(action: ActionResponsable): Promise<{ ok: boolean; 
   });
 }
 
-export type EtatAction = { action: string; debut: string; maj: string; etapes: string[]; fini: boolean; ok: boolean | null; message: string };
+export type EtatAction = { action: string; debut: string; maj: string; etapes: string[]; progression: number | null; fini: boolean; ok: boolean | null; message: string };
 
 /** Avancement de la dernière action (écrit par savoiria-action). */
 export async function etatAction(): Promise<EtatAction | null> {
@@ -82,6 +82,7 @@ export async function etatAction(): Promise<EtatAction | null> {
     return {
       action: String(e.action ?? ''), debut: String(e.debut ?? ''), maj: String(e.maj ?? ''),
       etapes: Array.isArray(e.etapes) ? e.etapes.map(String).slice(0, 50) : [],
+      progression: Number.isFinite(e.progression) ? Math.max(0, Math.min(100, Math.round(e.progression))) : null,
       fini: e.fini === true, ok: e.ok === true ? true : e.ok === false ? false : null, message: String(e.message ?? ''),
     };
   } catch {
