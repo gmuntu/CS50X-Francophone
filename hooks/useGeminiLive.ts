@@ -1,5 +1,7 @@
 'use client';
 
+import { joindreTexte } from '@/lib/transcription';
+import { VOIX_LIVE, WS_URL_LIVE } from '@/lib/voix-live';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CONSIGNE_SOCRATE_VOCAL } from '@/lib/socrate-vocal';
 
@@ -10,8 +12,7 @@ import { CONSIGNE_SOCRATE_VOCAL } from '@/lib/socrate-vocal';
  */
 export type LiveStatus = 'idle' | 'connecting' | 'listening' | 'speaking' | 'error';
 
-const WS_URL =
-  'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
+const WS_URL = WS_URL_LIVE;
 
 /** Consigne de Socrate à voix haute (/agora) : la même en ligne et sans Internet, voir lib/socrate-vocal.ts. */
 const SYSTEM_PROMPT = CONSIGNE_SOCRATE_VOCAL;
@@ -50,25 +51,34 @@ function pcm16ToFloat(b64: string) {
   return out;
 }
 
-export type TranscriptLine = { who: 'eleve' | 'socrate'; text: string };
+// commande : phrase reconnue comme commande vocale (ou réponse de Socrate à une commande) — ne compte pas
+// dans l'évaluation de la défense orale.
+export type TranscriptLine = { who: 'eleve' | 'socrate'; text: string; commande?: boolean };
 
 export function useGeminiLive(lessonContext: string, systemPrompt: string = SYSTEM_PROMPT, opts: {
   transcript?: boolean; opening?: string; onStream?: (s: MediaStream) => void; maxMinutes?: number;
   /** Commandes vocales (« ouvre la semaine 2 ») : reçoit ce que l'élève a dit pendant le tour. Renvoie vrai
    *  si c'est une commande prise en charge : la réponse de Gemini à cette phrase n'est alors pas jouée. */
-  surCommande?: (texteEleve: string) => boolean;
+  surCommande?: (texteEleve: string, debutPhrase: number) => boolean;
+  /** Vrai pendant une confirmation (« Voulez-vous terminer ? ») : la réponse de Gemini est retenue jusqu'à
+   *  la vérification de la phrase de l'élève (jouée si ce n'est pas une commande, jetée sinon). */
+  retenir?: () => boolean;
 } = {}) {
   const [status, setStatus] = useState<LiveStatus>('idle');
   // Transcription écrite de la conversation (défense orale) : texte seulement, aucun audio conservé.
   const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
-  const addLine = useCallback((who: TranscriptLine['who'], text: string) => {
+  const addLine = useCallback((who: TranscriptLine['who'], text: string, o: { commande?: boolean; nouvelle?: boolean } = {}) => {
     if (!text) return;
     setTranscript((t) => {
       const last = t[t.length - 1];
-      if (last && last.who === who) return [...t.slice(0, -1), { who, text: last.text + text }];
-      return [...t, { who, text }];
+      if (last && last.who === who && !!last.commande === !!o.commande && !o.nouvelle) return [...t.slice(0, -1), { ...last, text: joindreTexte(last.text, text) }];
+      return [...t, o.commande ? { who, text, commande: true } : { who, text }];
     });
   }, []);
+  // Une nouvelle phrase de l'élève (après 2 s de silence) commence une nouvelle ligne : une commande
+  // ne marque jamais une réponse dite avant elle. La réponse de Socrate à une commande est marquée aussi.
+  const nouvellePhraseRef = useRef(false);
+  const reponseCommandeRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // Micro coupé : la connexion reste ouverte, mais on n'envoie plus le son.
   const [muted, setMuted] = useState(false);
@@ -87,6 +97,10 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
   const dernierMotRef = useRef(0);
   const commandeFaiteRef = useRef(false);
   const verifierRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const debutPhraseRef = useRef(0);
+  // Réponse de Gemini retenue (son + texte) pendant une confirmation, en attendant la vérification de la phrase.
+  const retenuRef = useRef<(() => void)[]>([]);
+  const retenueDepuisRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Dernière phrase de l'élève telle que Gemini l'a entendue (affichée sous le bouton).
   const [entendu, setEntendu] = useState('');
 
@@ -97,6 +111,8 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
   }, []);
 
   const stop = useCallback(() => {
+    retenuRef.current = [];
+    if (retenueDepuisRef.current) { clearTimeout(retenueDepuisRef.current); retenueDepuisRef.current = null; }
     if (verifierRef.current) { clearTimeout(verifierRef.current); verifierRef.current = null; }
     if (limiteRef.current) { clearTimeout(limiteRef.current); limiteRef.current = null; }
     try { wsRef.current?.close(); } catch {}
@@ -190,7 +206,7 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
             model: `models/${tj.model}`,
             generationConfig: {
               responseModalities: ['AUDIO'],
-              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } } },
+              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOIX_LIVE } } },
             },
             ...(opts.transcript ? { inputAudioTranscription: {}, outputAudioTranscription: {} } : opts.surCommande ? { inputAudioTranscription: {} } : {}),
             systemInstruction: {
@@ -234,16 +250,42 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
           // Commande vocale : la phrase de l'élève (transcrite par Gemini, mot par mot) est vérifiée 0,5 s
           // après le dernier mot reçu, et dès que Gemini commence à répondre. La transcription peut arriver
           // après la réponse de Gemini : on ne dépend donc pas de l'ordre des messages. 2 s sans mot = nouvelle phrase.
+          // Réponse retenue : jouée (pas une commande) ou jetée (commande).
+          const liberer = (jouer: boolean) => {
+            if (retenueDepuisRef.current) { clearTimeout(retenueDepuisRef.current); retenueDepuisRef.current = null; }
+            const r = retenuRef.current; retenuRef.current = [];
+            if (jouer) r.forEach((f) => f());
+          };
+          // Phrase de l'élève écrite AVANT la vérification : un « oui » qui envoie la défense y figure (puis marqué).
+          if (opts.transcript && sc?.inputTranscription?.text) {
+            if (Date.now() - dernierMotRef.current > 2000) nouvellePhraseRef.current = true;
+            addLine('eleve', sc.inputTranscription.text, { nouvelle: nouvellePhraseRef.current }); nouvellePhraseRef.current = false;
+          }
           if (opts.surCommande) {
             const verifier = () => {
               if (verifierRef.current) { clearTimeout(verifierRef.current); verifierRef.current = null; }
               if (commandeFaiteRef.current || !tourEleveRef.current.trim() || !wsRef.current) return;
-              if (opts.surCommande?.(tourEleveRef.current)) { commandeFaiteRef.current = true; tourEleveRef.current = ''; stopPlayback(); }
+              const commande = opts.surCommande?.(tourEleveRef.current, debutPhraseRef.current);
+              liberer(!commande);
+              if (commande) {
+                commandeFaiteRef.current = true; tourEleveRef.current = ''; stopPlayback();
+                if (opts.transcript) {
+                  reponseCommandeRef.current = true;
+                  setTranscript((t) => {
+                    const i = t.map((l) => l.who).lastIndexOf('eleve');
+                    return i < 0 ? t : t.map((l, j) => (j === i ? { ...l, commande: true } : l));
+                  });
+                }
+              }
             };
             const mot = sc?.inputTranscription?.text;
             if (mot) {
               const maintenant = Date.now();
-              if (maintenant - dernierMotRef.current > 2000) { tourEleveRef.current = ''; commandeFaiteRef.current = false; }
+              if (maintenant - dernierMotRef.current > 2000) {
+                tourEleveRef.current = ''; commandeFaiteRef.current = false;
+                reponseCommandeRef.current = false; // (nouvelle ligne : décidée plus haut, à l'écriture)
+                debutPhraseRef.current = maintenant;
+              }
               dernierMotRef.current = maintenant;
               tourEleveRef.current += mot;
               setEntendu(tourEleveRef.current.trim());
@@ -252,12 +294,17 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
             }
             if (sc?.modelTurn && tourEleveRef.current.trim()) verifier();
           }
-          if (opts.transcript) {
-            if (sc?.inputTranscription?.text) addLine('eleve', sc.inputTranscription.text);
-            if (sc?.outputTranscription?.text) addLine('socrate', sc.outputTranscription.text);
-          }
-          for (const p of sc?.modelTurn?.parts ?? []) {
-            if (p?.inlineData?.data && !commandeFaiteRef.current) playChunk(p.inlineData.data);
+          // Réponse de Gemini (texte + son). À une commande : coupée (jamais entendue), donc jamais écrite non plus.
+          const sortie: (() => void)[] = [];
+          const ecrit = sc?.outputTranscription?.text;
+          if (opts.transcript && ecrit) sortie.push(() => addLine('socrate', ecrit, { commande: reponseCommandeRef.current }));
+          for (const p of sc?.modelTurn?.parts ?? []) { const d = p?.inlineData?.data; if (d) sortie.push(() => playChunk(d)); }
+          if (sortie.length && !commandeFaiteRef.current) {
+            if (opts.retenir?.()) {
+              retenuRef.current.push(...sortie);
+              // Sécurité : sans transcription de l'élève, la réponse est jouée après 6 s.
+              if (!retenueDepuisRef.current) retenueDepuisRef.current = setTimeout(() => liberer(true), 6000);
+            } else sortie.forEach((f) => f());
           }
           if (sc?.turnComplete) commandeFaiteRef.current = false;
         } catch (e) {
@@ -276,7 +323,7 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
       console.error('useGeminiLive', e);
       fail('Le tuteur vocal a rencontré un problème.');
     }
-  }, [fail, lessonContext, systemPrompt, playChunk, stop, stopPlayback, opts.transcript, opts.opening, opts.onStream, opts.maxMinutes, opts.surCommande, addLine]);
+  }, [fail, lessonContext, systemPrompt, playChunk, stop, stopPlayback, opts.transcript, opts.opening, opts.onStream, opts.maxMinutes, opts.surCommande, opts.retenir, addLine]);
 
   /** Envoie un texte pendant la conversation (consigne, nouvelle notion au tableau). reponse=false : simple contexte. */
   const envoyerTexte = useCallback((texte: string, reponse = true) => {
@@ -288,5 +335,11 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
 
   useEffect(() => () => stop(), [stop]);
 
-  return { status, error, start, stop, transcript, setTranscript, muted, toggleMute, envoyerTexte, entendu };
+  /** L'application vient de se taire : le prochain mot de l'élève commence une NOUVELLE phrase (jamais collé à
+   *  l'écho de ce qu'elle a dit). */
+  const nouvellePhrase = useCallback(() => {
+    tourEleveRef.current = ''; commandeFaiteRef.current = false; dernierMotRef.current = 0; nouvellePhraseRef.current = true;
+  }, []);
+
+  return { status, error, start, stop, transcript, nouvellePhrase, setTranscript, ajouterLigne: addLine, muted, toggleMute, envoyerTexte, entendu };
 }

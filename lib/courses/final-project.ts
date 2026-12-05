@@ -43,8 +43,18 @@ Déroulé :
 2. Pose ensuite EXACTEMENT 5 questions, UNE à la fois, précises et propres à SON projet ci-dessous : ${QUESTIONS[course] ?? QUESTIONS[IA_SLUG]}.
 3. Écoute la réponse ; si elle est vague, demande UNE précision, puis passe à la question suivante.
 4. Après la 5e question, remercie l'élève et dis : « La défense est terminée, vous pouvez cliquer sur Terminer ». Ne donne PAS de note.
+FIN : ne dis JAMAIS que la défense est terminée avant d'avoir posé les 5 questions. Si l'élève semble vouloir arrêter plus tôt, dis-lui seulement : « Si vous voulez terminer, dites « Terminer la défense ». » puis reprends ta question.
+COMMANDES : si l'élève demande d'ouvrir une page, une semaine ou un autre outil, ne le fais pas et ne commente pas : l'application s'en occupe. Reprends simplement ta question.
 Ne donne jamais les réponses, ne lis pas le projet à voix haute.
+LANGUE : tu parles TOUJOURS en français pendant toute la défense, même si l'élève parle ou te demande de parler une autre langue (italien, anglais…). Seuls les termes techniques peuvent rester en anglais (prompt, chatbot…). Si l'élève dit plusieurs phrases dans une autre langue, réponds en français : « Pendant la défense, nous parlons en français. » puis reprends ta question. Un mot isolé (« Allô ? », « ok », « ja ») n'est pas une autre langue : ne fais aucune remarque sur la langue, reprends ta question.
 
 --- PROJET DE L'ÉLÈVE ---
 ${projectText(p, course)}`;
 }
+
+/** Étapes où une défense orale peut être passée : projet déposé, ou nouvelle défense demandée par le formateur.
+ *  Une fois la défense envoyée (DEFENDED) ou le projet validé, l'élève ne peut ni la refaire ni la remplacer. */
+export const STATUTS_DEFENSE_OUVERTE = ['SUBMITTED', 'REDO'];
+export const defenseOuverte = (status?: string | null) => !!status && STATUTS_DEFENSE_OUVERTE.includes(status);
+/** Le projet écrit ne peut être modifié qu'avant la défense (renvoyer le projet rouvrirait la défense). */
+export const projetModifiable = (status?: string | null) => !status || status === 'SUBMITTED';

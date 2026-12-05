@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { passedWeeks, isWeekOpen } from '@/lib/courses/progress';
-import { FINAL_WEEK, projectText, CS50_SLUG } from '@/lib/courses/final-project';
+import { FINAL_WEEK, projectText, CS50_SLUG, projetModifiable } from '@/lib/courses/final-project';
 import { similarity } from '@/lib/courses/similarity';
 import { formationDuCours, refusSiPasInscrit } from '@/lib/acces-formation';
 
@@ -45,6 +45,8 @@ export async function POST(req: Request) {
 
   const existing = await prisma.finalProject.findUnique({ where: { userId_courseSlug: { userId, courseSlug: course } } });
   if (existing?.status === 'VALIDATED') return NextResponse.json({ error: 'Projet déjà validé.' }, { status: 409 });
+  // Défense envoyée : renvoyer le projet la rouvrirait (et effacerait la note). Seul le formateur peut demander « Refaire ».
+  if (existing && !projetModifiable(existing.status)) return NextResponse.json({ error: 'Votre défense orale est envoyée : le projet ne peut plus être modifié.' }, { status: 409 });
 
   // Comparaison avec les autres projets de la même formation.
   const mine = projectText(data as any, course);

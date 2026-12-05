@@ -1,10 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, Loader2, Square } from 'lucide-react';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 import { startRecorder, uploadVoice } from '@/lib/recorder';
 import { openCamera, snapshot } from '@/lib/camera';
+import { commandeExamen, confirmationEnAttente, socrateAFiniDeParler, socrateParle } from '@/lib/commandes-examen';
+import { LecteurLive } from '@/lib/lecteur-live';
+import { marquerDernierEleve } from '@/lib/transcription';
+import AideCommandes from '@/components/responsable/aide-commandes';
 
 // Défense orale avec Socrate : conversation vocale en direct + transcription écrite (voix enregistrée pour la vérification).
 export default function OralDefense({ course, systemPrompt, onDone }: { course: string; systemPrompt: string; onDone: () => void }) {
@@ -24,6 +28,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
     fd.append('course', course); fd.append('photo', b, 'visage.jpg'); if (first) fd.append('first', 'true');
     await fetch('/api/formations/projet/photo', { method: 'POST', body: fd }).catch(() => {});
   };
+  useEffect(() => () => lecteurRef.current?.fermer(), []);
   const stopCam = () => {
     timersRef.current.forEach(clearTimeout); timersRef.current = [];
     camRef.current?.getTracks().forEach((t) => t.stop()); camRef.current = null; setCamOn(false);
@@ -31,6 +36,12 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
   useEffect(() => () => stopCam(), []);
   const begin = async () => {
     setMsg('');
+    // Lecteur des réponses prévues : son lecteur audio est créé pendant le clic (règle des navigateurs).
+    try {
+      const AC: typeof AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
+      const ctx = new AC({ sampleRate: 24000 }); ctx.resume?.().catch(() => {});
+      lecteurRef.current?.fermer(); lecteurRef.current = new LecteurLive(ctx);
+    } catch { lecteurRef.current = null; }
     try {
       camRef.current = await openCamera(videoRef.current!);
       setCamOn(true);
@@ -47,9 +58,48 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
     });
     setSeconds(0);
     start();
+    void lecteurRef.current?.ouvrir();
   };
-  const { status, error, start, stop, transcript } = useGeminiLive('', systemPrompt, {
+  // Commandes vocales permises pendant l'examen (« combien de temps ? », « termine la défense »…).
+  // Les fonctions changent à chaque rendu : on garde les plus récentes dans des références.
+  const finishRef = useRef<() => void>(() => {});
+  // « Oui » : envoi 0,4 s plus tard, le temps que la ligne « Oui » soit écrite et marquée dans la transcription.
+  const finishRef2 = useRef<() => void>(() => {});
+  const secondsRef = useRef(0);
+  const envoyerRef = useRef<(t: string, reponse?: boolean) => boolean>(() => false);
+  const ajouterRef = useRef<(who: 'eleve' | 'socrate', t: string, o?: { commande?: boolean; nouvelle?: boolean }) => void>(() => {});
+  // Réponse PRÉVUE à une commande : lue par le lecteur Gemini Live (MÊME voix que Socrate, il ne fait que
+  // lire), jamais inventée par Socrate ; écrite dans la transcription. Le micro reste ouvert : l'élève peut
+  // dire « oui » pendant la question. Lecteur indisponible : voix de l'ordinateur, en secours.
+  const lecteurRef = useRef<LecteurLive | null>(null);
+  const fileVoix = useRef<Promise<void>>(Promise.resolve());
+  const nouvelleRef = useRef<() => void>(() => {});
+  const direPrevu = useCallback((texte: string) => {
+    ajouterRef.current('socrate', texte, { commande: true, nouvelle: true });
+    fileVoix.current = fileVoix.current.then(async () => {
+      socrateParle(); // « Voulez-vous terminer ? » : les 10 s pour dire « oui » partent quand cette phrase est finie
+      try {
+        if (await lecteurRef.current?.dire(texte)) return;
+        const r = await fetch('/api/speech', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: texte }) });
+        const d = await r.json().catch(() => null);
+        if (d?.audioContent) {
+          const type = String(d.audioContent).startsWith('UklGR') ? 'audio/wav' : 'audio/mpeg';
+          const a = new Audio(`data:${type};base64,${d.audioContent}`);
+          await new Promise<void>((fin) => { a.onended = () => fin(); a.onerror = () => fin(); a.play().catch(() => fin()); });
+        }
+      } catch {} finally { socrateAFiniDeParler(); nouvelleRef.current(); }
+    });
+  }, []);
+  const surCommande = useCallback((texte: string, debut: number) => commandeExamen(texte, {
+    dire: direPrevu,
+    noter: (t) => { envoyerRef.current(t, false); },
+    terminer: () => finishRef.current(),
+    secondes: () => secondsRef.current,
+  }, debut), [direPrevu]);
+  const { status, error, start, stop, transcript, envoyerTexte, ajouterLigne, nouvellePhrase } = useGeminiLive('', systemPrompt, {
     transcript: true,
+    surCommande,
+    retenir: confirmationEnAttente,
     onStream: (s) => { try { recRef.current = startRecorder(s); } catch { recRef.current = null; } },
     opening: "Bonjour Socrate, je suis prêt pour la défense orale de mon projet final.",
   });
@@ -66,11 +116,14 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
   }, [active]);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'nearest' }); }, [transcript]);
 
-  const finish = async () => {
+  const finish = async (parCommande = false) => {
+    // « Oui » (confirmation vocale) : cette phrase est une commande, hors note.
+    const envoye = parCommande ? marquerDernierEleve(transcript) : transcript;
     const voice = recRef.current ? await recRef.current.done().catch(() => null) : null;
     recRef.current = null;
     stopCam();
     stop();
+    lecteurRef.current?.fermer();
     setSending(true);
     setMsg('');
     try {
@@ -78,7 +131,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
       const res = await fetch('/api/formations/projet/defense', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ course, transcript }),
+        body: JSON.stringify({ course, transcript: envoye }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d?.error || 'Erreur');
@@ -89,6 +142,13 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
       setSending(false);
     }
   };
+
+  finishRef.current = () => { setTimeout(() => finishRef2.current(), 400); };
+  finishRef2.current = () => { void finish(true); };
+  secondsRef.current = seconds;
+  envoyerRef.current = envoyerTexte;
+  ajouterRef.current = ajouterLigne;
+  nouvelleRef.current = nouvellePhrase;
 
   const mmss = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
@@ -102,10 +162,11 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
           <p className="font-bold">{status === 'listening' ? 'Socrate vous écoute…' : status === 'speaking' ? 'Socrate parle…' : status === 'connecting' ? 'Connexion…' : 'Prêt pour la défense orale'}</p>
           <p className="text-xs text-white/85">Présentez votre projet, puis répondez aux 5 questions de Socrate · ⏱ {mmss}</p>
         </div>
+        <span className="bg-white/90 rounded-full"><AideCommandes mode="examen" /></span>
         {!active ? (
           <button onClick={begin} disabled={sending} className="rounded-xl bg-white px-4 py-2 text-sm font-extrabold text-blue-700">Commencer</button>
         ) : (
-          <button onClick={finish} className="rounded-xl bg-white px-4 py-2 text-sm font-extrabold text-blue-700 flex items-center gap-1.5"><Square className="h-3.5 w-3.5" /> Terminer</button>
+          <button onClick={() => finish()} className="rounded-xl bg-white px-4 py-2 text-sm font-extrabold text-blue-700 flex items-center gap-1.5"><Square className="h-3.5 w-3.5" /> Terminer</button>
         )}
       </div>
       <div className={`flex items-center gap-3 ${camOn ? '' : 'hidden'}`}>

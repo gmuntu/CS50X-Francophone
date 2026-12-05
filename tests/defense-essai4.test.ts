@@ -1,0 +1,44 @@
+// Essai réel n° 4 (défense complète du compte de test) : chaque ligne mal traitée devient un test.
+import { describe, expect, it } from 'vitest';
+import { reconnaitreExamen, sansRepetitions } from '@/lib/commandes-examen';
+import { marquerDernierEleve } from '@/lib/transcription';
+import { defensePrompt } from '@/lib/courses/final-project';
+
+describe('Essai 4 : lignes de la transcription réelle', () => {
+  it('« Ouvrez la la semaine 2. » et « Ja. Ouvre la semaine 2. » : commandes refusées (marquées, hors note)', () => {
+    expect(reconnaitreExamen('Ouvrez la la semaine 2.')).toBe('interdite');
+    expect(reconnaitreExamen('Ja. Ouvre la semaine 2.')).toBe('interdite');
+    expect(reconnaitreExamen('Euh, euh, combien de temps ?')).toBe('temps');
+    expect(reconnaitreExamen('Oui oui', true)).toBe('confirmer');
+  });
+  it('lignes déjà bonnes : « Combien de temps », « Terminé la defensa. », puis « Oui. »', () => {
+    expect(reconnaitreExamen('Combien de temps')).toBe('temps');
+    expect(reconnaitreExamen('Terminé la defensa.')).toBe('terminer');
+    expect(reconnaitreExamen('Oui.', true)).toBe('confirmer');
+  });
+  it('les vraies réponses de l’essai restent des réponses', () => {
+    for (const r of ['De quel projet parlez-vous ?', 'mon projet', 'Je ne sais pas.', 'C’est à toi de me dire.', 'Terminé la décharge.', 'Alô?'])
+      expect(reconnaitreExamen(r), r).toBeNull();
+    expect(sansRepetitions('la boucle la la repete')).toBe('la boucle la repete');
+  });
+  it('« Oui. » final : marqué commande dans la transcription envoyée (hors note)', () => {
+    const t = [
+      { who: 'socrate', text: 'Quel était l’objectif ?' },
+      { who: 'eleve', text: 'Ouvrir la réunion aux parents.' },
+      { who: 'eleve', text: 'Terminé la defensa.', commande: true },
+      { who: 'socrate', text: 'Voulez-vous terminer la défense et l’envoyer ? …', commande: true },
+      { who: 'eleve', text: 'Oui.' },
+    ];
+    const m = marquerDernierEleve(t);
+    expect(m[4]).toEqual({ who: 'eleve', text: 'Oui.', commande: true });
+    expect(m[1].commande).toBeUndefined(); // la vraie réponse reste évaluée
+    expect(t[4]).toEqual({ who: 'eleve', text: 'Oui.' }); // l'original n'est pas modifié
+  });
+  it('Socrate : jamais « la défense est terminée » avant la 5e question ; pas de remarque de langue pour « Allô ? »', () => {
+    const c = defensePrompt('ia-essentiels', {} as any);
+    expect(c).toMatch(/ne dis JAMAIS que la défense est terminée avant d'avoir posé les 5 questions/);
+    expect(c).toMatch(/dites « Terminer la défense »/);
+    expect(c).toMatch(/« Allô \? »[^\n]*n'est pas une autre langue/);
+    expect(c).toMatch(/ouvrir une page, une semaine[^\n]*ne le fais pas/);
+  });
+});
