@@ -16,6 +16,7 @@
 # =====================================================================
 set -uo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root   # lancé par systemd-run, sans HOME (ollama refuse de démarrer sans)
 umask 022
 
 MOI=/usr/local/lib/savoiria/savoiria-action

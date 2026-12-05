@@ -14,6 +14,8 @@
 #  L'ancienne application est mise de côté dans /opt/savoiria/site.avant-<date>.
 # =====================================================================
 set -euo pipefail
+# Lancé en arrière-plan (commande vocale), sans variable HOME : certains programmes (ollama) en ont besoin.
+export HOME="${HOME:-/root}"
 
 # Lancé par savoiria-action : la clé et la liste d'empreintes déjà vérifiée (signée) sont données.
 CLE="${SAVOIRIA_CLE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
@@ -97,7 +99,10 @@ grep -q '^\[Service\]' "$CONF" || sed -i '1i [Service]' "$CONF"
 sed -i '/OLLAMA_KEEP_ALIVE/d;/OLLAMA_MAX_LOADED_MODELS/d' "$CONF"
 printf 'Environment="OLLAMA_KEEP_ALIVE=-1"\nEnvironment="OLLAMA_MAX_LOADED_MODELS=1"\n' >> "$CONF"
 systemctl daemon-reload; systemctl restart ollama; sleep 3
-ollama list | grep -q 'gemma4:e2b' && echo "   [OK] gemma4:e2b" || { echo "   [ERREUR] Gemma n'apparaît pas dans Ollama"; exit 1; }
+# Ollama peut mettre quelques secondes à redémarrer : on lui demande la liste des modèles jusqu'à 60 s.
+OK_GEMMA=0
+for _ in $(seq 1 30); do curl -fs http://127.0.0.1:11434/api/tags 2>/dev/null | grep -q '"gemma4:e2b"' && { OK_GEMMA=1; break; }; sleep 2; done
+[ "$OK_GEMMA" = 1 ] && echo "   [OK] gemma4:e2b" || { echo "   [ERREUR] Gemma n'apparaît pas dans Ollama"; exit 1; }
 
 etape "6/7  Voix (Javert, Estelle, Piper) et oreilles (Whisper)"
 TMP=$(mktemp -d); tar -C "$TMP" -xzf "$CLE/voix.tar.gz"
