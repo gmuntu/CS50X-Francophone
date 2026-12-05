@@ -64,7 +64,7 @@ export default function VoiceEnroll({ course, name, onDone }: { course: string; 
       <p className="font-bold">🎙️ Empreinte vocale (une seule fois)</p>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-        <span>J'accepte que ma voix soit enregistrée pour vérifier que c'est bien moi qui passe la défense orale. Les enregistrements sont écoutés seulement par les formateurs et supprimés 6 mois après la validation.</span>
+        <span>J'accepte que ma voix soit enregistrée pour vérifier que c'est bien moi qui passe la défense orale. Les enregistrements sont écoutés seulement par les formateurs et supprimés 6 mois après la validation de mon projet final.</span>
       </label>
       <div className="rounded-xl bg-card border border-border p-3 text-sm">
         <p className="text-xs font-bold text-muted-foreground mb-1">Lisez à voix haute (environ 15 secondes) :</p>
