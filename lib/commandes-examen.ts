@@ -9,7 +9,9 @@ export type CommandeExamen = 'silence' | 'repeter' | 'lentement' | 'temps' | 'te
 export const MOTS_MAX = 8;
 // Formules de politesse et mots d'appel autour d'une commande (« Socrate, parlez lentement, s'il vous plaît »).
 const POLI = 's il te plait|s il vous plait|stp|svp|merci( beaucoup)?|pardon|excusez moi|excuse moi';
-const PREFIXE = new RegExp(`^((ok|bon|alors|euh|dis|dites|socrate|monsieur|${POLI}) )*(est ce que )?((tu peux|peux tu|pourrais tu|tu pourrais|vous pouvez|pouvez vous|pourriez vous|vous pourriez) )?`);
+// Petits mots de début mal transcrits (« Ja. Ouvre la semaine 2 », « Euh, combien de temps »).
+const HESITATIONS = 'ja|ah|eh|euh|heu|hum|hmm|bah|ben|oh|allo|alo|hein|donc|et';
+const PREFIXE = new RegExp(`^((ok|bon|alors|dis|dites|socrate|monsieur|${HESITATIONS}|${POLI}) )*(est ce que )?((tu peux|peux tu|pourrais tu|tu pourrais|vous pouvez|pouvez vous|pourriez vous|vous pourriez) )?`);
 const FIN = new RegExp(` (${POLI}|socrate|monsieur)$`);
 // « défense » mal transcrit par Gemini (essai réel : « Terminé la defensa. ») : defensa, défence, défenses.
 // « Oui » après « Voulez-vous terminer ? » : aussi « terminer », « je veux terminer », « oui terminez »…
@@ -19,8 +21,11 @@ const OUI_TERMINER = /^(oui )*(terminer|termine|terminez|je (veux|voudrais) term
  * Reconnaît une commande d'examen. `attente` : une confirmation (« termine la défense ») attend « oui » / « non ».
  * Une réponse normale à Socrate renvoie null (elle compte dans la défense).
  */
+/** Mots répétés en hésitant (« ouvrez la la semaine 2 », « oui oui ») : gardés une seule fois. */
+export const sansRepetitions = (p: string) => p.replace(/\b([a-z0-9]+)( \1\b)+/g, '$1');
+
 export function reconnaitreExamen(texte: string, attente = false): CommandeExamen | null {
-  let p = normaliser(texte);
+  let p = sansRepetitions(normaliser(texte));
   if (attente) {
     const r = reponseConfirmation(texte);
     if (r === 'oui') return 'confirmer';
@@ -39,7 +44,7 @@ export function reconnaitreExamen(texte: string, attente = false): CommandeExame
   if (/^(combien de (temps|minutes)|depuis combien de temps|ca fait combien de temps|il (me |nous )?reste combien de temps|quel est le temps|on en est a combien de temps)( (ca fait|il reste|j ai parle|on a parle|que je parle|que ca dure|deja|encore|ecoule))*$/.test(p)) return 'temps';
   if (/^((parle|parlez|parler)( un peu)?( plus)? (lentement|doucement)|(parle|parlez|parler)( un peu)? moins vite|(plus )?lentement|moins vite|(plus )?doucement)( (un peu|svp|merci))*$/.test(p)) return 'lentement';
   if (/^(repete|repeter|repetez|redis|redites|redire)( (la|ta|cette|ma) (question|phrase|derniere question))?( encore)?$/.test(p)) return 'repeter';
-  const c = reconnaitreCommande(texte);
+  const c = reconnaitreCommande(p);
   if (!c) return null;
   switch (c.action) {
     case 'silence': return 'silence';

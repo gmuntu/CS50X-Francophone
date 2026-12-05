@@ -7,6 +7,7 @@ import { startRecorder, uploadVoice } from '@/lib/recorder';
 import { openCamera, snapshot } from '@/lib/camera';
 import { commandeExamen, confirmationEnAttente, socrateAFiniDeParler, socrateParle } from '@/lib/commandes-examen';
 import { LecteurLive } from '@/lib/lecteur-live';
+import { marquerDernierEleve } from '@/lib/transcription';
 import AideCommandes from '@/components/responsable/aide-commandes';
 
 // Défense orale avec Socrate : conversation vocale en direct + transcription écrite (voix enregistrée pour la vérification).
@@ -112,7 +113,9 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
   }, [active]);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'nearest' }); }, [transcript]);
 
-  const finish = async () => {
+  const finish = async (parCommande = false) => {
+    // « Oui » (confirmation vocale) : cette phrase est une commande, hors note.
+    const envoye = parCommande ? marquerDernierEleve(transcript) : transcript;
     const voice = recRef.current ? await recRef.current.done().catch(() => null) : null;
     recRef.current = null;
     stopCam();
@@ -125,7 +128,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
       const res = await fetch('/api/formations/projet/defense', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ course, transcript }),
+        body: JSON.stringify({ course, transcript: envoye }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d?.error || 'Erreur');
@@ -137,7 +140,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
     }
   };
 
-  finishRef.current = () => { void finish(); };
+  finishRef.current = () => { void finish(true); };
   secondsRef.current = seconds;
   envoyerRef.current = envoyerTexte;
   ajouterRef.current = ajouterLigne;
@@ -158,7 +161,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
         {!active ? (
           <button onClick={begin} disabled={sending} className="rounded-xl bg-white px-4 py-2 text-sm font-extrabold text-blue-700">Commencer</button>
         ) : (
-          <button onClick={finish} className="rounded-xl bg-white px-4 py-2 text-sm font-extrabold text-blue-700 flex items-center gap-1.5"><Square className="h-3.5 w-3.5" /> Terminer</button>
+          <button onClick={() => finish()} className="rounded-xl bg-white px-4 py-2 text-sm font-extrabold text-blue-700 flex items-center gap-1.5"><Square className="h-3.5 w-3.5" /> Terminer</button>
         )}
       </div>
       <div className={`flex items-center gap-3 ${camOn ? '' : 'hidden'}`}>
