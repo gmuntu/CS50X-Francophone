@@ -16,6 +16,7 @@
 # =====================================================================
 set -uo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root   # lancé par systemd-run, sans HOME (ollama refuse de démarrer sans)
 umask 022
 
 MOI=/usr/local/lib/savoiria/savoiria-action
@@ -50,17 +51,25 @@ exec 9>"$ETAT_DIR/verrou"; flock -n 9 || exit 3
 
 DEBUT=$(date -Is)
 ETAPES=()
+PROGRESSION=null   # pourcentage (0 à 100) pour la barre de progression, ou null si inconnu
 esc() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/ }; printf '%s' "$s"; }
 ecrire_etat() { # fini(true/false) ok(true/false/null) message
   local liste="" e
   for e in "${ETAPES[@]}"; do liste+="${liste:+,}\"$(esc "$e")\""; done
   local tmp; tmp=$(mktemp "$ETAT_DIR/.etat.XXXX")
-  printf '{"action":"%s","debut":"%s","maj":"%s","etapes":[%s],"fini":%s,"ok":%s,"message":"%s"}\n' \
-    "$ACTION" "$DEBUT" "$(date -Is)" "$liste" "$1" "$2" "$(esc "$3")" > "$tmp"
+  printf '{"action":"%s","debut":"%s","maj":"%s","etapes":[%s],"progression":%s,"fini":%s,"ok":%s,"message":"%s"}\n' \
+    "$ACTION" "$DEBUT" "$(date -Is)" "$liste" "$PROGRESSION" "$1" "$2" "$(esc "$3")" > "$tmp"
   chmod 640 "$tmp"; chgrp savoiria "$tmp"; mv -f "$tmp" "$ETAT"
 }
 etape() { ETAPES+=("$1"); ecrire_etat false null "$1"; }
+DERNIER_MESSAGE=""
+avancer() { # pourcentage : écrit seulement s'il a changé
+  local p=$1; [ "$p" -gt 100 ] && p=100
+  [ "$p" = "$PROGRESSION" ] && return 0
+  PROGRESSION=$p; ecrire_etat false null "${ETAPES[-1]:-}"
+}
 finir() { # ok message
+  [ "$1" = true ] && PROGRESSION=100
   ecrire_etat true "$1" "$2"
   printf '%s\t%s\t%s\t%s\n' "$(date -Is)" "$ACTION" "$([ "$1" = true ] && echo réussi || echo échec)" "$(esc "$2")" >> "$JOURNAL"
   chmod 640 "$JOURNAL"; chgrp savoiria "$JOURNAL"
@@ -89,10 +98,36 @@ verifier_cle() {
     finir false "La liste des fichiers de la clé n'est pas valide."
   fi
   etape "Signature valide. Vérification des fichiers, cela prend quelques minutes."
-  ( cd "$CLE" && sha256sum --quiet -c "$TRAVAIL/SHA256SUMS" ) >/dev/null 2>&1 \
-    || finir false "Un fichier de la clé est abîmé : recopiez la clé."
+  # Fichier par fichier : la barre de progression suit les octets déjà relus (même dans un gros fichier,
+  # d'après la position de lecture de sha256sum). De 0 à POIDS_VERIF %.
+  local total=0 fait=0 h f taille pid pos attendu
+  while read -r h f; do
+    taille=$(stat -c %s -- "$CLE/$f" 2>/dev/null) || finir false "Il manque un fichier sur la clé : $f. Recopiez la clé."
+    total=$((total + taille))
+  done < "$TRAVAIL/SHA256SUMS"
+  [ "$total" -gt 0 ] || total=1
+  avancer 0
+  while read -r h f; do
+    taille=$(stat -c %s -- "$CLE/$f")
+    sha256sum -- "$CLE/$f" > "$TRAVAIL/somme" 2>/dev/null &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+      pos=$(awk '/^pos:/ { print $2 }' "/proc/$pid/fdinfo/3" 2>/dev/null || true)
+      [ -n "$pos" ] && avancer $(( (fait + pos) * POIDS_VERIF / total ))
+      sleep 2
+    done
+    wait "$pid" || finir false "Je n'arrive pas à lire la clé (débranchée ?) : $f."
+    attendu=$(cut -d' ' -f1 "$TRAVAIL/somme")
+    [ "$attendu" = "$h" ] || finir false "Un fichier de la clé est abîmé ($f) : recopiez la clé."
+    fait=$((fait + taille))
+    avancer $(( fait * POIDS_VERIF / total ))
+  done < "$TRAVAIL/SHA256SUMS"
   VERSION_CLE=$(head -c 200 "$CLE/VERSION" 2>/dev/null | tr -cd 'A-Za-z0-9 ._:/-' || true)
 }
+
+# Part de la barre de progression prise par la vérification de la clé (la lecture de 12 Go est le plus long).
+POIDS_VERIF=100
+[ "$ACTION" = installer-cle ] && POIDS_VERIF=70
 
 case "$ACTION" in
   verifier-cle)
@@ -111,7 +146,7 @@ case "$ACTION" in
     [ "$(sha256sum "$TRAVAIL/installer.sh" | cut -d' ' -f1)" = "$ATTENDU" ] || finir false "Le programme d'installation de la clé a changé : je ne l'utilise pas."
     etape "Installation de la mise à jour${VERSION_CLE:+ $VERSION_CLE}. Le site va redémarrer."
     JOURNAL_INST="$TRAVAIL/installation.log"
-    SAVOIRIA_CLE="$CLE" SAVOIRIA_SOMMES="$TRAVAIL/SHA256SUMS" bash "$TRAVAIL/installer.sh" > "$JOURNAL_INST" 2>&1 &
+    SAVOIRIA_CLE="$CLE" SAVOIRIA_SOMMES="$TRAVAIL/SHA256SUMS" SAVOIRIA_DEJA_VERIFIE=1 bash "$TRAVAIL/installer.sh" > "$JOURNAL_INST" 2>&1 &
     PID=$!
     VUES=0
     while kill -0 "$PID" 2>/dev/null; do
@@ -119,12 +154,21 @@ case "$ACTION" in
       # Chaque étape de l'installateur (« ==> 3/7  Base de données… ») est annoncée.
       mapfile -t LIGNES < <(grep '^==> ' "$JOURNAL_INST" 2>/dev/null | sed -E 's/^==> ([0-9]+\/[0-9]+ +)?//')
       while [ "$VUES" -lt "${#LIGNES[@]}" ]; do etape "${LIGNES[$VUES]}"; VUES=$((VUES + 1)); done
+      # Étape N sur 7 de l'installateur : de 70 à 100 %.
+      N=$(grep -oE '^==> [0-9]+/[0-9]+' "$JOURNAL_INST" 2>/dev/null | tail -1 | grep -oE '[0-9]+/' | tr -d /)
+      [ -n "$N" ] && avancer $(( POIDS_VERIF + (N - 1) * (100 - POIDS_VERIF) / 7 ))
     done
     wait "$PID"; CODE=$?
+    # Journal gardé pour le responsable (aucune clé ni mot de passe dedans), et le site toujours redémarré.
+    install -m 640 -o root -g savoiria "$JOURNAL_INST" "$ETAT_DIR/derniere-installation.log" 2>/dev/null || true
+    systemctl is-active --quiet savoiria-site || systemctl start savoiria-site 2>/dev/null || true
     if [ "$CODE" -eq 0 ] && ! grep -q '\[ERREUR\]' "$JOURNAL_INST"; then
       finir true "Mise à jour installée${VERSION_CLE:+ : $VERSION_CLE}. Tout fonctionne. L'ancienne version est gardée."
     fi
-    RAISON=$(grep -E '\[ERREUR\]|abîmé|manque|nécessaire' "$JOURNAL_INST" | head -1 | sed 's/^ *//' | cut -c1-200)
+    # La vraie raison : une ligne [ERREUR], sinon la dernière ligne écrite (jamais un titre d'étape « ==> »).
+    RAISON=$(grep -F '[ERREUR]' "$JOURNAL_INST" | head -1 | sed 's/^ *\[ERREUR\] *//')
+    [ -n "$RAISON" ] || RAISON=$(grep -v '^==> \|^ *$' "$JOURNAL_INST" | tail -1)
+    RAISON=$(printf '%s' "$RAISON" | sed 's/^ *//' | cut -c1-200)
     finir false "L'installation a échoué${RAISON:+ : $RAISON}. Vous pouvez dire « reviens à la version précédente »."
     ;;
 

@@ -3,7 +3,7 @@
 // lire la page, dire la progression, répéter. Rien ne supprime, ne modifie ni n'affiche de donnée secrète.
 import { CS50_MODULES, numeroModule } from '@/config/course-modules';
 import { CLE_SUIVI } from '@/lib/suivi-action';
-import { NOMS_ACTIONS, reconnaitreCommande, type ActionResponsable, type Commande } from '@/lib/commandes-vocales';
+import { NOMS_ACTIONS, reconnaitreCommande, reponseConfirmation, type ActionResponsable, type Commande } from '@/lib/commandes-vocales';
 
 export type ResultatCommande = {
   /** À faire une fois la phrase de Socrate dite (changer de page, lancer la vidéo). */
@@ -88,9 +88,14 @@ async function carnet(corps?: Record<string, unknown>): Promise<string> {
 // « Oublie tout » et les actions du responsable attendent un « oui » dans les 30 secondes ;
 // sans cela, « oui » reste une réponse à Socrate. Le PIN tapé n'est gardé qu'en mémoire, jusqu'au « oui ».
 const CONFIRMATION_MS = 30_000;
+// Responsable : le temps de taper le PIN, d'écouter Socrate puis de répondre.
+const CONFIRMATION_RESPONSABLE_MS = 120_000;
 let confirmationJusqua = 0;
 let enAttente: { type: 'oublier_tout' } | { type: 'responsable'; quoi: ActionResponsable; pin: string } | null = null;
-const attendre = (a: NonNullable<typeof enAttente>) => { enAttente = a; confirmationJusqua = Date.now() + CONFIRMATION_MS; };
+const attendre = (a: NonNullable<typeof enAttente>) => {
+  enAttente = a;
+  confirmationJusqua = Date.now() + (a.type === 'responsable' ? CONFIRMATION_RESPONSABLE_MS : CONFIRMATION_MS);
+};
 const oublierAttente = () => { enAttente = null; confirmationJusqua = 0; };
 
 /** Responsable informatique : appel à /api/responsable (rôle ADMIN vérifié par le serveur). */
@@ -130,9 +135,17 @@ function suivreAction() {
  * « oublie tout » : le reste du temps, c'est une réponse normale à Socrate.
  */
 export function reconnaitreIci(texte: string): Commande | null {
+  // Une confirmation oubliée depuis plus d'une minute après le délai n'est plus attendue.
+  if (enAttente && Date.now() > confirmationJusqua + 60_000) oublierAttente();
+  if (enAttente) {
+    const r = reponseConfirmation(texte);
+    if (r === 'oui') return { action: 'confirmer' };
+    if (r === 'non') return { action: 'refuser' };
+  }
   const c = reconnaitreCommande(texte);
-  if (c?.action === 'confirmer' && (!enAttente || Date.now() > confirmationJusqua)) return null;
-  if (c && c.action !== 'confirmer' && c.action !== 'carnet_oublier_tout' && c.action !== 'responsable_action') oublierAttente();
+  // Sans confirmation attendue, « oui » / « non » restent des réponses à Socrate.
+  if ((c?.action === 'confirmer' || c?.action === 'refuser') && !enAttente) return null;
+  if (c && c.action !== 'confirmer' && c.action !== 'refuser' && c.action !== 'carnet_oublier_tout' && c.action !== 'responsable_action') oublierAttente();
   return c;
 }
 
@@ -228,13 +241,18 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
       const a = enAttente;
       const encore = Date.now() <= confirmationJusqua;
       oublierAttente();
-      if (!a || !encore) return {};
+      if (!a) return {};
+      if (!encore) { dire("C'était trop long : je n'ai rien fait. Redis la commande si tu veux recommencer."); return {}; }
       if (a.type === 'oublier_tout') { dire(await carnet({ action: 'oublier_tout' })); return {}; }
       const r = await responsable({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: a.quoi, pin: a.pin }) });
       dire(r.phrase);
       if (r.ok) suivreAction();
       return {};
     }
+
+    case 'refuser':
+      if (enAttente) { oublierAttente(); dire("D'accord, je n'ai rien fait."); }
+      return {};
 
     case 'responsable_info':
       dire((await responsable(undefined, c.info)).phrase);
@@ -274,7 +292,9 @@ export function commandeGeminiLive(texteEleve: string, live: { arreter: () => vo
   if (!c || c.action === 'repeter' || c.action === 'lire_page') return false;
   void (async () => {
     const phrases: string[] = [];
-    const r = await executerCommande(c, { dire: (t) => phrases.push(t), rejouer: () => false });
+    const direTout = (t: string) => live.envoyerTexte(`[COMMANDE] Dis à l'élève, mot pour mot et sans rien ajouter : « ${t} »`);
+    const immediat = c.action === 'responsable_action' || c.action === 'responsable_info' || c.action === 'confirmer' || c.action === 'refuser';
+    const r = await executerCommande(c, { dire: (t) => (immediat ? direTout(t) : phrases.push(t)), rejouer: () => false });
     if (r.apres || r.finir) { live.arreter(); try { r.apres?.(); } catch {} return; }
     if (phrases.length && c.action !== 'pause_video') {
       live.envoyerTexte(`[COMMANDE] Dis à l'élève, mot pour mot et sans rien ajouter : « ${phrases.join(' ')} »`);

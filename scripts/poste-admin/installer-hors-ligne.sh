@@ -2,9 +2,9 @@
 # =====================================================================
 #  SavoirIA — mise à jour HORS LIGNE depuis la clé USB
 #
-#  Pour un ordinateur Ubuntu où SavoirIA est DÉJÀ installé (savoiria-local.sh).
-#  Apporte sans Internet : l'application (déjà construite), les 52 vidéos,
-#  Gemma e2b et les données des voix (Javert/Estelle, Piper, Whisper).
+#  Pour un ordinateur Ubuntu ou Chromebook où SavoirIA est DÉJÀ installé (savoiria-local.sh).
+#  Apporte sans Internet : l'application (déjà construite), les 52 vidéos, Gemma e2b,
+#  les voix complètes (Javert/Estelle, Piper, Whisper) avec leur programme : Python 3.12 et ses paquets.
 #
 #  Utilisation :   sudo bash /media/$USER/SAVOIRIA/installer-hors-ligne.sh
 #  (ou à la voix, par le responsable informatique : « installe la mise à jour depuis la clé USB » ;
@@ -14,6 +14,8 @@
 #  L'ancienne application est mise de côté dans /opt/savoiria/site.avant-<date>.
 # =====================================================================
 set -euo pipefail
+# Lancé en arrière-plan (commande vocale), sans variable HOME : certains programmes (ollama) en ont besoin.
+export HOME="${HOME:-/root}"
 
 # Lancé par savoiria-action : la clé et la liste d'empreintes déjà vérifiée (signée) sont données.
 CLE="${SAVOIRIA_CLE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
@@ -29,9 +31,16 @@ id savoiria >/dev/null 2>&1 || { echo "Le compte « savoiria » manque : install
 command -v ollama >/dev/null || { echo "Ollama manque : installation SavoirIA incomplète."; exit 1; }
 NODE=$(node -v 2>/dev/null | cut -d. -f1 | tr -d v); [ "${NODE:-0}" -ge 20 ] || { echo "Node.js 20 ou plus est nécessaire."; exit 1; }
 
-etape "1/7  Vérification de la clé (fichiers abîmés ?)"
-( cd "$CLE" && sha256sum --quiet -c "$SOMMES" ) || { echo "Un fichier de la clé est abîmé : recopiez la clé."; exit 1; }
-echo "   [OK] tous les fichiers sont intacts"
+etape "1/7  Vérification de la clé"
+# Lancé à la voix : savoiria-action vient de vérifier la signature et chaque fichier (inutile de relire 12 Go).
+if [ "${SAVOIRIA_DEJA_VERIFIE:-}" = 1 ]; then
+  echo "   [OK] clé déjà vérifiée (signature et fichiers)"
+else
+  ( cd "$CLE" && sha256sum --quiet -c "$SOMMES" ) || { echo "   [ERREUR] Un fichier de la clé est abîmé : recopiez la clé."; exit 1; }
+  echo "   [OK] tous les fichiers sont intacts"
+fi
+# Quoi qu'il arrive ensuite (erreur, clé débranchée, ordinateur en veille…), le site redémarre.
+trap 'systemctl is-active --quiet savoiria-site || systemctl start savoiria-site 2>/dev/null || true' EXIT
 
 etape "2/7  Application"
 systemctl stop savoiria-site 2>/dev/null || true
@@ -62,8 +71,25 @@ echo "   $N fichier(s) copié(s), $(ls "$DOSSIER"/videos/*.mp4 | wc -l) vidéos 
 
 etape "5/7  Gemma e2b (cerveau de Socrate)"
 install -d "$MODELES"
-# Gemma est coupé en morceaux de 3,9 Go (clés FAT32) : recollés à la volée
-cat "$CLE"/gemma4-e2b.tar.part* | tar -C "$MODELES" --no-same-owner -xf -
+# Déjà le même Gemma sur l'ordinateur (même fiche, tous les fichiers présents, de la bonne taille) : rien à recopier.
+# La fiche est le premier fichier de l'archive : quelques Mo de la clé suffisent pour la lire.
+FICHE="manifests/registry.ollama.ai/library/gemma4/e2b"
+FICHE_CLE=$(head -c 4000000 "$CLE/gemma4-e2b.tar.part00" | tar -xOf - "$FICHE" 2>/dev/null || true)
+gemma_identique() {
+  [ -n "$FICHE_CLE" ] && [ -f "$MODELES/$FICHE" ] && [ "$FICHE_CLE" = "$(cat "$MODELES/$FICHE")" ] || return 1
+  printf '%s' "$FICHE_CLE" | node -e '
+    const fs = require("fs"); const m = JSON.parse(fs.readFileSync(0, "utf8"));
+    const ok = [m.config, ...(m.layers || [])].every((c) => {
+      try { return fs.statSync(process.argv[1] + "/blobs/" + c.digest.replace(":", "-")).size === c.size; } catch { return false; } });
+    process.exit(ok ? 0 : 1);' "$MODELES"
+}
+if gemma_identique; then
+  echo "   [OK] Gemma e2b déjà à jour sur cet ordinateur"
+else
+  # Gemma est coupé en morceaux de 3,9 Go (clés FAT32) : recollés à la volée
+  cat "$CLE"/gemma4-e2b.tar.part* | tar -C "$MODELES" --no-same-owner -xf - \
+    || { echo "   [ERREUR] Lecture de Gemma sur la clé interrompue (clé débranchée ou ordinateur en veille ?)"; exit 1; }
+fi
 chown -R ollama:ollama "$MODELES" 2>/dev/null || true
 # Gemma gardé en mémoire, un seul modèle à la fois
 install -d /etc/systemd/system/ollama.service.d
@@ -73,7 +99,10 @@ grep -q '^\[Service\]' "$CONF" || sed -i '1i [Service]' "$CONF"
 sed -i '/OLLAMA_KEEP_ALIVE/d;/OLLAMA_MAX_LOADED_MODELS/d' "$CONF"
 printf 'Environment="OLLAMA_KEEP_ALIVE=-1"\nEnvironment="OLLAMA_MAX_LOADED_MODELS=1"\n' >> "$CONF"
 systemctl daemon-reload; systemctl restart ollama; sleep 3
-ollama list | grep -q 'gemma4:e2b' && echo "   [OK] gemma4:e2b" || { echo "   [ERREUR] Gemma n'apparaît pas dans Ollama"; exit 1; }
+# Ollama peut mettre quelques secondes à redémarrer : on lui demande la liste des modèles jusqu'à 60 s.
+OK_GEMMA=0
+for _ in $(seq 1 30); do curl -fs http://127.0.0.1:11434/api/tags 2>/dev/null | grep -q '"gemma4:e2b"' && { OK_GEMMA=1; break; }; sleep 2; done
+[ "$OK_GEMMA" = 1 ] && echo "   [OK] gemma4:e2b" || { echo "   [ERREUR] Gemma n'apparaît pas dans Ollama"; exit 1; }
 
 etape "6/7  Voix (Javert, Estelle, Piper) et oreilles (Whisper)"
 TMP=$(mktemp -d); tar -C "$TMP" -xzf "$CLE/voix.tar.gz"
@@ -82,8 +111,73 @@ cp -rn "$TMP/voix/." "$DOSSIER/voix/"
 [ -d "$DOSSIER/pocket-modeles" ] && cp -rn "$TMP/pocket-modeles/." "$DOSSIER/pocket-modeles/" || cp -r "$TMP/pocket-modeles" "$DOSSIER/"
 cp -n "$TMP/whisper/models/ggml-base.bin" "$DOSSIER/whisper/models/"
 rm -rf "$TMP"; chmod -R a+rX "$DOSSIER/voix" "$DOSSIER/pocket-modeles" "$DOSSIER/whisper/models"
+# Programmes des voix SANS Internet : Python 3.12 autonome (le même sur Ubuntu et Chromebook) et tous
+# les paquets, chacun vérifié par son empreinte. Installés à côté, essayés, puis mis en place ;
+# si quelque chose échoue, les voix déjà installées restent.
+if [ -f "$CLE/voix-programmes.tar.gz" ]; then
+  P=$(mktemp -d); tar -C "$P" --no-same-owner -xzf "$CLE/voix-programmes.tar.gz"
+  PY="$DOSSIER/python3.12"
+  rm -rf "$PY.neuf"; mv "$P/python3.12" "$PY.neuf"; chmod -R a+rX "$PY.neuf"
+  [ -d "$PY" ] && { rm -rf "$PY.avant"; mv "$PY" "$PY.avant"; }; mv "$PY.neuf" "$PY"
+  neuf_venv() { # nom roues exigences
+    rm -rf "$DOSSIER/$1.neuf"
+    "$PY/bin/python3" -m venv "$DOSSIER/$1.neuf" \
+      && "$DOSSIER/$1.neuf/bin/pip" install --quiet --no-index --find-links "$P/$2" --require-hashes --no-deps -r "$P/$3"
+  }
+  # La voix naturelle (Pocket) : essayée hors ligne avec les modèles de la clé avant d'être mise en place.
+  ESSAI="from pocket_tts import TTSModel; m = TTSModel.load_model(language='french'); m.get_state_for_audio_prompt('javert')"
+  if neuf_venv pocket-venv wheels-pocket requirements-pocket.txt \
+     && sudo -u savoiria env HF_HOME="$DOSSIER/pocket-modeles" HF_HUB_OFFLINE=1 "$DOSSIER/pocket-venv.neuf/bin/python" -c "$ESSAI" >/dev/null 2>&1; then
+    systemctl stop savoiria-voix 2>/dev/null || true
+    rm -rf "$DOSSIER/pocket-venv.avant"; [ -d "$DOSSIER/pocket-venv" ] && mv "$DOSSIER/pocket-venv" "$DOSSIER/pocket-venv.avant"
+    mv "$DOSSIER/pocket-venv.neuf" "$DOSSIER/pocket-venv"; echo "   [OK] voix naturelle (Python 3.12)"
+  else
+    rm -rf "$DOSSIER/pocket-venv.neuf"; echo "   [ATTENTION] voix naturelle non mise à jour : l'ancienne est gardée"
+  fi
+  # Piper (voix de secours, jamais muet)
+  if neuf_venv piper-venv wheels-piper requirements-piper.txt \
+     && echo "Bonjour." | "$DOSSIER/piper-venv.neuf/bin/piper" --model "$DOSSIER/voix/socrate.onnx" --output_file "$P/essai.wav" >/dev/null 2>&1; then
+    rm -rf "$DOSSIER/piper-venv.avant"; [ -d "$DOSSIER/piper-venv" ] && mv "$DOSSIER/piper-venv" "$DOSSIER/piper-venv.avant"
+    mv "$DOSSIER/piper-venv.neuf" "$DOSSIER/piper-venv"; echo "   [OK] Piper (Python 3.12)"
+  else
+    rm -rf "$DOSSIER/piper-venv.neuf"; echo "   [ATTENTION] Piper non mis à jour : l'ancien est gardé"
+  fi
+  install -m 644 "$P/serveur_pocket.py" "$DOSSIER/serveur_pocket.py"
+  rm -rf "$P"
+  # Le service de la voix (isolé : aucun accès réseau hors de cet ordinateur, rien d'autre à écrire que son cache)
+  [ -L /var/cache/savoiria-voix ] && rm -f /var/cache/savoiria-voix
+  install -d -o savoiria -g savoiria -m 700 /var/cache/savoiria-voix
+  cat > /etc/systemd/system/savoiria-voix.service <<UNITE
+[Unit]
+Description=SavoirIA voix naturelle (Pocket TTS, hors ligne)
+After=network.target
+
+[Service]
+User=savoiria
+Environment=HF_HOME=$DOSSIER/pocket-modeles
+Environment=HF_HUB_OFFLINE=1
+Environment=PORT=8766
+Environment=VOIX_CACHE=/var/cache/savoiria-voix
+ExecStart=$DOSSIER/pocket-venv/bin/python $DOSSIER/serveur_pocket.py
+Restart=always
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/cache/savoiria-voix
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=2500M
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
+UNITE
+  systemctl daemon-reload; systemctl enable savoiria-voix >/dev/null 2>&1 || true
+fi
 # Voix naturelle : 4 fils de calcul au plus (plus rapide sur les petits processeurs)
-[ -f "$DOSSIER/serveur_pocket.py" ] && sed -i 's/^FILS = .*/FILS = int(os.environ.get("VOIX_THREADS") or min(4, torch.get_num_threads()))/' "$DOSSIER/serveur_pocket.py" && systemctl restart savoiria-voix 2>/dev/null || true
+[ -f "$DOSSIER/serveur_pocket.py" ] && sed -i 's/^FILS = .*/FILS = int(os.environ.get("VOIX_THREADS") or min(4, torch.get_num_threads()))/' "$DOSSIER/serveur_pocket.py"
+systemctl restart savoiria-voix 2>/dev/null || true
 
 # Actions du responsable informatique (commandes vocales) : programme root, règle sudoers, clé publique.
 [ -f "$CLE/installer-actions.sh" ] && bash "$CLE/installer-actions.sh" "$CLE" || true

@@ -37,6 +37,23 @@ echo "==> Voix et Whisper"
 [ -f "$DEST/voix.tar.gz" ] || sudo tar -C /opt/savoiria -czf "$DEST/voix.tar.gz" voix pocket-modeles whisper/models/ggml-base.bin
 sudo chown -R "$USER" "$DEST"
 
+echo "==> Programmes des voix (Python 3.12 autonome et paquets, pour installer sans Internet)"
+if [ ! -f "$DEST/voix-programmes.tar.gz" ]; then
+  V=$(mktemp -d); R="$SITE/scripts/poste-voix"
+  PYTAR="cpython-3.12.16+20261201-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+  curl -fsSL -o "$V/python.tar.gz" "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/${PYTAR/+/%2B}"
+  echo "9c494efad4224aa6f6ed2e0083ff26abd2a743c6698451fd99758974b453a617  $V/python.tar.gz" | sha256sum -c --quiet
+  tar -C "$V" -xzf "$V/python.tar.gz" && mv "$V/python" "$V/python3.12" && rm "$V/python.tar.gz"
+  sudo cat "$R/requirements-pocket.txt" > "$V/requirements-pocket.txt"
+  sudo cat "$R/requirements-piper.txt" > "$V/requirements-piper.txt"
+  sudo cat "$R/serveur_pocket.py" > "$V/serveur_pocket.py"
+  "$V/python3.12/bin/python3" -m pip download --quiet --require-hashes --no-deps --only-binary=:all: -r "$V/requirements-pocket.txt" -d "$V/wheels-pocket" \
+    --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+  "$V/python3.12/bin/python3" -m pip download --quiet --require-hashes --no-deps --only-binary=:all: -r "$V/requirements-piper.txt" -d "$V/wheels-piper"
+  tar -C "$V" -czf "$DEST/voix-programmes.tar.gz" python3.12 wheels-pocket wheels-piper requirements-pocket.txt requirements-piper.txt serveur_pocket.py
+  rm -rf "$V"
+fi
+
 echo "==> Programmes d'installation et actions du responsable informatique"
 for F in installer-hors-ligne.sh installer-actions.sh savoiria-action sudoers-savoiria-actions cle-publique.pem savoiria-responsable.sh; do
   sudo cat "$SITE/scripts/poste-admin/$F" > "$DEST/$F"
@@ -51,7 +68,8 @@ Pour un ordinateur Ubuntu ou Chromebook où SavoirIA est déjà installé. Aucun
 À la voix (responsable informatique connecté) : « installe la mise à jour depuis la clé USB ».
 Ou dans un Terminal :   sudo bash /media/$USER/SAVOIRIA/installer-hors-ligne.sh
 
-Contenu : application SavoirIA, vidéos des cours, Gemma e2b, voix, Whisper.
+Contenu : application SavoirIA, vidéos des cours, Gemma e2b, voix complètes (programme, Python 3.12
+et paquets), Whisper.
 Gardé sur l'ordinateur : base de données, comptes, configuration (.env), clé de poste.
 Aucune clé secrète ni aucun mot de passe sur cette clé.
 TXT
