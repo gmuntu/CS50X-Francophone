@@ -1,5 +1,5 @@
 // Partie 5 (« CGG+ Live ») : commandes vocales pendant la défense orale.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { evals, sauve } = vi.hoisted(() => ({ evals: [] as string[], sauve: [] as any[] }));
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'eleve-1', role: 'STUDENT' } }) }));
@@ -16,7 +16,7 @@ vi.mock('@/lib/prisma', () => ({
   },
 }));
 
-import { commandeExamen, oublierAttenteExamen, reconnaitreExamen } from '@/lib/commandes-examen';
+import { commandeExamen, oublierAttenteExamen, reconnaitreExamen, socrateAFiniDeParler, socrateParle } from '@/lib/commandes-examen';
 import { POST } from '@/app/api/formations/projet/defense/route';
 
 describe('Défense orale : commandes reconnues', () => {
@@ -41,6 +41,67 @@ describe('Défense orale : commandes reconnues', () => {
       'Mon projet vérifie les sources avant de les citer', 'Le temps de réponse était trop long, alors j’ai réduit le prompt', "J'ai terminé par une phase de test"])
       expect(reconnaitreExamen(t), t).toBeNull();
   });
+});
+
+describe('Précaution 1 : une commande est une phrase courte qui ne contient que la commande', () => {
+  it('une réponse qui contient un mot de commande reste une réponse', () => {
+    for (const t of [
+      'La boucle répète les instructions tant que la condition est vraie',
+      'La boucle répète',
+      "Le programme s'arrête quand la liste est vide",
+      'Je répète que mon modèle ne garde aucune donnée',
+      'Il faut parler plus lentement aux utilisateurs âgés',
+      'Combien de temps faut-il pour entraîner un modèle ?',
+      'Stop, ce n’est pas ce que je voulais dire',
+      'Mon outil termine la défense du serveur contre les attaques',
+      'Répète la question à la fin de chaque étape du programme',
+    ]) expect(reconnaitreExamen(t), t).toBeNull();
+  });
+  it('au-delà de 8 mots, ce n’est jamais une commande', () => {
+    expect(reconnaitreExamen('Termine la défense, s’il te plaît')).toBe('terminer');
+    expect(reconnaitreExamen('Socrate, est-ce que tu peux s’il te plaît répéter la question ?')).toBeNull();
+  });
+});
+
+describe('Précaution 2 : « oui » accepté seulement dans les 10 s après la question', () => {
+  let envoyes: string[]; let termine: number; let t0: number;
+  const outils = () => ({ envoyerTexte: (t: string) => { envoyes.push(t); return true; }, terminer: () => { termine++; }, secondes: () => 0 });
+  const attendre = (ms: number) => vi.spyOn(Date, 'now').mockReturnValue((t0 += ms));
+  const demander = () => { commandeExamen('Termine la défense', outils()); attendre(100); socrateParle(); attendre(4000); socrateAFiniDeParler(); };
+  beforeEach(() => { envoyes = []; termine = 0; t0 = 1_000_000; attendre(0); oublierAttenteExamen(); });
+
+  it('« oui » dans les 10 s : la défense est envoyée', () => {
+    demander(); attendre(9_000);
+    expect(commandeExamen('Oui', outils())).toBe(true);
+    expect(termine).toBe(1);
+  });
+  it('silence de plus de 10 s : annulé, « oui » redevient une réponse', () => {
+    demander(); attendre(10_500);
+    expect(commandeExamen('Oui', outils())).toBe(false);
+    expect(termine).toBe(0);
+  });
+  it('une autre phrase : annulé, puis « oui » ne termine plus', () => {
+    demander(); attendre(2_000);
+    expect(commandeExamen('Mon projet compare trois sources', outils())).toBe(false);
+    attendre(1_000);
+    expect(commandeExamen('Oui', outils())).toBe(false);
+    expect(termine).toBe(0);
+  });
+  it('les 10 s partent quand Socrate a fini de poser la question (pas au moment où la commande le coupe)', () => {
+    commandeExamen('Termine la défense', outils());
+    socrateAFiniDeParler(); // Socrate coupé par la commande : ne compte pas
+    attendre(3_000); socrateParle(); attendre(6_000); socrateAFiniDeParler();
+    attendre(8_000);
+    expect(commandeExamen('Oui, termine', outils())).toBe(true);
+    expect(termine).toBe(1);
+  });
+  it('question jamais finie : annulé au bout de 30 s', () => {
+    commandeExamen('Termine la défense', outils());
+    attendre(31_000);
+    expect(commandeExamen('Oui', outils())).toBe(false);
+    expect(termine).toBe(0);
+  });
+  afterAll(() => vi.restoreAllMocks());
 });
 
 describe('Défense orale : exécution', () => {

@@ -5,7 +5,7 @@ import { Mic, Loader2, Square } from 'lucide-react';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 import { startRecorder, uploadVoice } from '@/lib/recorder';
 import { openCamera, snapshot } from '@/lib/camera';
-import { commandeExamen } from '@/lib/commandes-examen';
+import { commandeExamen, socrateAFiniDeParler, socrateParle } from '@/lib/commandes-examen';
 import AideCommandes from '@/components/responsable/aide-commandes';
 
 // Défense orale avec Socrate : conversation vocale en direct + transcription écrite (voix enregistrée pour la vérification).
@@ -103,6 +103,8 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
     }
   };
 
+  // « Termine la défense » : les 10 secondes pour dire « oui » partent quand Socrate a fini de poser la question.
+  useEffect(() => { if (status === 'speaking') socrateParle(); if (status === 'listening') socrateAFiniDeParler(); }, [status]);
   finishRef.current = () => { void finish(); };
   secondsRef.current = seconds;
   envoyerRef.current = envoyerTexte;

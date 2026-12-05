@@ -6,6 +6,7 @@ import { normaliser, reconnaitreCommande, reponseConfirmation } from '@/lib/comm
 
 export type CommandeExamen = 'silence' | 'repeter' | 'lentement' | 'temps' | 'terminer' | 'confirmer' | 'refuser' | 'interdite';
 
+export const MOTS_MAX = 8;
 const PREFIXE = /^((ok|bon|alors|euh|dis|socrate|s il te plait) )*(est ce que )?((tu peux|peux tu|pourrais tu|tu pourrais) )?/;
 const FIN = / (s il te plait|s il vous plait|stp|svp|merci|socrate)$/;
 
@@ -20,7 +21,10 @@ export function reconnaitreExamen(texte: string, attente = false): CommandeExame
     if (r === 'non') return 'refuser';
   }
   let p = normaliser(texte);
-  if (!p || p.split(' ').length > 12) return null;
+  // Une commande est une phrase COURTE qui ne contient que la commande (8 mots au plus, formules de
+  // politesse comprises) ; chaque forme ci-dessous est ancrée du début à la fin de la phrase.
+  // « La boucle répète les instructions » ou « le programme s'arrête » sont des réponses.
+  if (!p || p.split(' ').length > MOTS_MAX) return null;
   p = p.replace(PREFIXE, '').replace(FIN, '').replace(FIN, '').trim();
   if (!p) return null;
   if (/^((termine|terminer|finis|finir|arrete|arreter|clos|cloture|cloturer|on termine|on arrete|je veux terminer|je voudrais terminer)( la| ma| cette)? (defense|soutenance|examen|epreuve)( orale)?|fin de (la )?(defense|soutenance|l examen)( orale)?|j ai (fini|termine)( ma defense| ma soutenance| l examen| mon examen)?|c est (fini|termine) pour moi)$/.test(p)) return 'terminer';
@@ -38,8 +42,25 @@ export function reconnaitreExamen(texte: string, attente = false): CommandeExame
   }
 }
 
-const ATTENTE_MS = 120_000;
+// « Termine la défense » : le « oui » n'est accepté que dans les 10 secondes qui suivent la question de Socrate
+// (« Dis oui pour terminer »). Silence ou autre phrase : la demande est annulée, la défense continue.
+export const OUI_MS = 10_000;
+// Le temps que Socrate pose la question (son délai de 10 s part quand il a fini de parler).
+const QUESTION_MS = 20_000;
 let attenteJusqua = 0;
+let delaiDemarre = false;
+let questionEnCours = false;
+
+/** Socrate commence à parler : après « termine la défense », c'est sa question « Dis oui pour terminer ». */
+export function socrateParle() {
+  if (attenteJusqua && !delaiDemarre && Date.now() <= attenteJusqua) questionEnCours = true;
+}
+/** Socrate s'est tu : s'il venait de poser la question, le délai de 10 s commence. (Le silence qui suit
+ * l'interruption de Socrate par la commande elle-même ne compte pas.) */
+export function socrateAFiniDeParler() {
+  if (questionEnCours && !delaiDemarre && Date.now() <= attenteJusqua) { delaiDemarre = true; attenteJusqua = Date.now() + OUI_MS; }
+  questionEnCours = false;
+}
 
 export type OutilsExamen = {
   envoyerTexte: (t: string) => boolean;
@@ -63,6 +84,8 @@ const duree = (s: number) => {
 export function commandeExamen(texte: string, ex: OutilsExamen): boolean {
   const attente = Date.now() <= attenteJusqua;
   const c = reconnaitreExamen(texte, attente);
+  // Une confirmation attendue ne survit pas à une autre phrase (ni au délai dépassé).
+  if (c !== 'confirmer' && c !== 'refuser') attenteJusqua = 0;
   if (!c || c === 'repeter') return false;
   const dire = (t: string, suite = 'Puis attends que l’élève parle.') =>
     ex.envoyerTexte(`[COMMANDE] Dis à l'élève, mot pour mot et sans rien ajouter : « ${t} » ${suite}`);
@@ -77,7 +100,8 @@ export function commandeExamen(texte: string, ex: OutilsExamen): boolean {
       dire(`La défense dure depuis ${duree(Math.max(0, Math.round(ex.secondes())))}.`, 'Puis reprends la défense là où elle en était.');
       return true;
     case 'terminer':
-      attenteJusqua = Date.now() + ATTENTE_MS;
+      attenteJusqua = Date.now() + QUESTION_MS + OUI_MS;
+      delaiDemarre = false; questionEnCours = false;
       dire('Tu veux terminer la défense et l’envoyer ? Dis « oui » pour terminer, ou « non » pour continuer.');
       return true;
     case 'confirmer':
@@ -95,4 +119,4 @@ export function commandeExamen(texte: string, ex: OutilsExamen): boolean {
 }
 
 /** Pour les tests : oublie une confirmation en attente. */
-export function oublierAttenteExamen() { attenteJusqua = 0; }
+export function oublierAttenteExamen() { attenteJusqua = 0; delaiDemarre = false; questionEnCours = false; }
