@@ -3,7 +3,7 @@ import { auth } from '@/auth';
 import { quotaIA } from '@/lib/quota';
 import { prisma } from '@/lib/prisma';
 import { geminiJson } from '@/lib/gemini-json';
-import { projectText } from '@/lib/courses/final-project';
+import { defenseOuverte, projectText, STATUTS_DEFENSE_OUVERTE } from '@/lib/courses/final-project';
 import { formationDuCours, refusSiPasInscrit } from '@/lib/acces-formation';
 
 export const dynamic = 'force-dynamic';
@@ -33,6 +33,8 @@ export async function POST(req: Request) {
 
   const project = await prisma.finalProject.findUnique({ where: { userId_courseSlug: { userId, courseSlug: course } } });
   if (!project) return NextResponse.json({ error: 'Déposez d’abord votre projet.' }, { status: 404 });
+  // Une seule défense : déjà envoyée ou projet validé → refusée (seul le formateur peut demander « Refaire »).
+  if (!defenseOuverte(project.status)) return NextResponse.json({ error: 'Votre défense orale est déjà envoyée.' }, { status: 409 });
 
   let evalResult = { score: 0, feedback: '' };
   try {
@@ -46,9 +48,11 @@ Barème : l'élève montre-t-il qu'il a réellement fait CE projet (détails con
   }
   const score = Math.max(0, Math.min(5, Math.round(Number(evalResult.score) || 0)));
 
-  await prisma.finalProject.update({
-    where: { id: project.id },
+  // Enregistrement seulement si la défense est toujours ouverte (deux envois en même temps : un seul passe).
+  const r = await prisma.finalProject.updateMany({
+    where: { id: project.id, status: { in: STATUTS_DEFENSE_OUVERTE } },
     data: { defenseTranscript: transcript, defenseScore: score, defenseFeedback: String(evalResult.feedback || '').slice(0, 4000), defenseCount: { increment: 1 }, status: 'DEFENDED' },
   });
+  if (r.count !== 1) return NextResponse.json({ error: 'Votre défense orale est déjà envoyée.' }, { status: 409 });
   return NextResponse.json({ ok: true });
 }

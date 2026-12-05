@@ -5,13 +5,13 @@ const { evals, sauve } = vi.hoisted(() => ({ evals: [] as string[], sauve: [] as
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'eleve-1', role: 'STUDENT' } }) }));
 vi.mock('@/lib/quota', () => ({ quotaIA: async () => null }));
 vi.mock('@/lib/acces-formation', () => ({ formationDuCours: () => 'ia', refusSiPasInscrit: async () => null }));
-vi.mock('@/lib/courses/final-project', () => ({ projectText: () => 'PROJET ÉCRIT' }));
+vi.mock('@/lib/courses/final-project', async (orig) => ({ ...(await orig<any>()), projectText: () => 'PROJET ÉCRIT' }));
 vi.mock('@/lib/gemini-json', () => ({ geminiJson: async (_c: string, texte: string) => { evals.push(texte); return { score: 4, feedback: 'ok' }; } }));
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     finalProject: {
-      findUnique: async () => ({ id: 'p1' }),
-      update: async ({ data }: any) => { sauve.push(data); return {}; },
+      findUnique: async () => ({ id: 'p1', status: 'SUBMITTED' }),
+      updateMany: async ({ data }: any) => { sauve.push(data); return { count: 1 }; },
     },
   },
 }));

@@ -49,3 +49,10 @@ LANGUE : tu parles TOUJOURS en français pendant toute la défense, même si l'�
 --- PROJET DE L'ÉLÈVE ---
 ${projectText(p, course)}`;
 }
+
+/** Étapes où une défense orale peut être passée : projet déposé, ou nouvelle défense demandée par le formateur.
+ *  Une fois la défense envoyée (DEFENDED) ou le projet validé, l'élève ne peut ni la refaire ni la remplacer. */
+export const STATUTS_DEFENSE_OUVERTE = ['SUBMITTED', 'REDO'];
+export const defenseOuverte = (status?: string | null) => !!status && STATUTS_DEFENSE_OUVERTE.includes(status);
+/** Le projet écrit ne peut être modifié qu'avant la défense (renvoyer le projet rouvrirait la défense). */
+export const projetModifiable = (status?: string | null) => !status || status === 'SUBMITTED';

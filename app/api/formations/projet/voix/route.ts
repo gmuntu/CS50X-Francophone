@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { uploadBlob, deleteBlob } from '@/lib/blob';
 import { formationDuCours, refusSiPasInscrit } from '@/lib/acces-formation';
+import { defenseOuverte } from '@/lib/courses/final-project';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -30,6 +31,7 @@ export async function POST(req: Request) {
   const project = await prisma.finalProject.findUnique({ where: { userId_courseSlug: { userId, courseSlug: course } } });
   if (!project) return NextResponse.json({ error: "Déposez d'abord votre projet." }, { status: 400 });
   if (project.status === 'VALIDATED') return NextResponse.json({ error: 'Projet déjà validé.' }, { status: 400 });
+  if (kind === 'defense' && !defenseOuverte(project.status)) return NextResponse.json({ error: 'Votre défense orale est déjà envoyée.' }, { status: 409 });
   if (kind === 'reference' && form?.get('consent') !== 'true') return NextResponse.json({ error: 'Le consentement est obligatoire.' }, { status: 400 });
   if (kind === 'defense' && !(await prisma.identityProfile.findUnique({ where: { userId } }))) return NextResponse.json({ error: "Créez d'abord votre empreinte SavoirIA." }, { status: 400 });
 
