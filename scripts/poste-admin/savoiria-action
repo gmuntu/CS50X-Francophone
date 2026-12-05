@@ -111,7 +111,7 @@ case "$ACTION" in
     [ "$(sha256sum "$TRAVAIL/installer.sh" | cut -d' ' -f1)" = "$ATTENDU" ] || finir false "Le programme d'installation de la clé a changé : je ne l'utilise pas."
     etape "Installation de la mise à jour${VERSION_CLE:+ $VERSION_CLE}. Le site va redémarrer."
     JOURNAL_INST="$TRAVAIL/installation.log"
-    SAVOIRIA_CLE="$CLE" SAVOIRIA_SOMMES="$TRAVAIL/SHA256SUMS" bash "$TRAVAIL/installer.sh" > "$JOURNAL_INST" 2>&1 &
+    SAVOIRIA_CLE="$CLE" SAVOIRIA_SOMMES="$TRAVAIL/SHA256SUMS" SAVOIRIA_DEJA_VERIFIE=1 bash "$TRAVAIL/installer.sh" > "$JOURNAL_INST" 2>&1 &
     PID=$!
     VUES=0
     while kill -0 "$PID" 2>/dev/null; do
@@ -121,10 +121,16 @@ case "$ACTION" in
       while [ "$VUES" -lt "${#LIGNES[@]}" ]; do etape "${LIGNES[$VUES]}"; VUES=$((VUES + 1)); done
     done
     wait "$PID"; CODE=$?
+    # Journal gardé pour le responsable (aucune clé ni mot de passe dedans), et le site toujours redémarré.
+    install -m 640 -o root -g savoiria "$JOURNAL_INST" "$ETAT_DIR/derniere-installation.log" 2>/dev/null || true
+    systemctl is-active --quiet savoiria-site || systemctl start savoiria-site 2>/dev/null || true
     if [ "$CODE" -eq 0 ] && ! grep -q '\[ERREUR\]' "$JOURNAL_INST"; then
       finir true "Mise à jour installée${VERSION_CLE:+ : $VERSION_CLE}. Tout fonctionne. L'ancienne version est gardée."
     fi
-    RAISON=$(grep -E '\[ERREUR\]|abîmé|manque|nécessaire' "$JOURNAL_INST" | head -1 | sed 's/^ *//' | cut -c1-200)
+    # La vraie raison : une ligne [ERREUR], sinon la dernière ligne écrite (jamais un titre d'étape « ==> »).
+    RAISON=$(grep -F '[ERREUR]' "$JOURNAL_INST" | head -1 | sed 's/^ *\[ERREUR\] *//')
+    [ -n "$RAISON" ] || RAISON=$(grep -v '^==> \|^ *$' "$JOURNAL_INST" | tail -1)
+    RAISON=$(printf '%s' "$RAISON" | sed 's/^ *//' | cut -c1-200)
     finir false "L'installation a échoué${RAISON:+ : $RAISON}. Vous pouvez dire « reviens à la version précédente »."
     ;;
 

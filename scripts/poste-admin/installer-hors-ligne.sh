@@ -29,9 +29,16 @@ id savoiria >/dev/null 2>&1 || { echo "Le compte « savoiria » manque : install
 command -v ollama >/dev/null || { echo "Ollama manque : installation SavoirIA incomplète."; exit 1; }
 NODE=$(node -v 2>/dev/null | cut -d. -f1 | tr -d v); [ "${NODE:-0}" -ge 20 ] || { echo "Node.js 20 ou plus est nécessaire."; exit 1; }
 
-etape "1/7  Vérification de la clé (fichiers abîmés ?)"
-( cd "$CLE" && sha256sum --quiet -c "$SOMMES" ) || { echo "Un fichier de la clé est abîmé : recopiez la clé."; exit 1; }
-echo "   [OK] tous les fichiers sont intacts"
+etape "1/7  Vérification de la clé"
+# Lancé à la voix : savoiria-action vient de vérifier la signature et chaque fichier (inutile de relire 12 Go).
+if [ "${SAVOIRIA_DEJA_VERIFIE:-}" = 1 ]; then
+  echo "   [OK] clé déjà vérifiée (signature et fichiers)"
+else
+  ( cd "$CLE" && sha256sum --quiet -c "$SOMMES" ) || { echo "   [ERREUR] Un fichier de la clé est abîmé : recopiez la clé."; exit 1; }
+  echo "   [OK] tous les fichiers sont intacts"
+fi
+# Quoi qu'il arrive ensuite (erreur, clé débranchée, ordinateur en veille…), le site redémarre.
+trap 'systemctl is-active --quiet savoiria-site || systemctl start savoiria-site 2>/dev/null || true' EXIT
 
 etape "2/7  Application"
 systemctl stop savoiria-site 2>/dev/null || true
@@ -62,8 +69,25 @@ echo "   $N fichier(s) copié(s), $(ls "$DOSSIER"/videos/*.mp4 | wc -l) vidéos 
 
 etape "5/7  Gemma e2b (cerveau de Socrate)"
 install -d "$MODELES"
-# Gemma est coupé en morceaux de 3,9 Go (clés FAT32) : recollés à la volée
-cat "$CLE"/gemma4-e2b.tar.part* | tar -C "$MODELES" --no-same-owner -xf -
+# Déjà le même Gemma sur l'ordinateur (même fiche, tous les fichiers présents, de la bonne taille) : rien à recopier.
+# La fiche est le premier fichier de l'archive : quelques Mo de la clé suffisent pour la lire.
+FICHE="manifests/registry.ollama.ai/library/gemma4/e2b"
+FICHE_CLE=$(head -c 4000000 "$CLE/gemma4-e2b.tar.part00" | tar -xOf - "$FICHE" 2>/dev/null || true)
+gemma_identique() {
+  [ -n "$FICHE_CLE" ] && [ -f "$MODELES/$FICHE" ] && [ "$FICHE_CLE" = "$(cat "$MODELES/$FICHE")" ] || return 1
+  printf '%s' "$FICHE_CLE" | node -e '
+    const fs = require("fs"); const m = JSON.parse(fs.readFileSync(0, "utf8"));
+    const ok = [m.config, ...(m.layers || [])].every((c) => {
+      try { return fs.statSync(process.argv[1] + "/blobs/" + c.digest.replace(":", "-")).size === c.size; } catch { return false; } });
+    process.exit(ok ? 0 : 1);' "$MODELES"
+}
+if gemma_identique; then
+  echo "   [OK] Gemma e2b déjà à jour sur cet ordinateur"
+else
+  # Gemma est coupé en morceaux de 3,9 Go (clés FAT32) : recollés à la volée
+  cat "$CLE"/gemma4-e2b.tar.part* | tar -C "$MODELES" --no-same-owner -xf - \
+    || { echo "   [ERREUR] Lecture de Gemma sur la clé interrompue (clé débranchée ou ordinateur en veille ?)"; exit 1; }
+fi
 chown -R ollama:ollama "$MODELES" 2>/dev/null || true
 # Gemma gardé en mémoire, un seul modèle à la fois
 install -d /etc/systemd/system/ollama.service.d
