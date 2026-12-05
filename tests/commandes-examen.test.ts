@@ -150,6 +150,25 @@ describe('Précaution 2 : « oui » accepté seulement dans les 10 s après la q
   afterAll(() => vi.restoreAllMocks());
 });
 
+describe('Essai 3 : « défense » mal transcrit par Gemini', () => {
+  it.each(['Terminé la defensa.', 'Terminer la défence', 'Terminez la défenses', 'Termine la défense orale', 'Fin de la defensa'])('%s', (t) =>
+    expect(reconnaitreExamen(t)).toBe('terminer'));
+  it('phrase exacte de l’essai, puis « Oui. » : la défense est envoyée', () => {
+    let termine = 0; const dits: string[] = [];
+    const ex = { dire: (t: string) => { dits.push(t); }, noter: () => {}, terminer: () => { termine++; }, secondes: () => 0 };
+    oublierAttenteExamen();
+    expect(commandeExamen('Terminé la defensa.', ex)).toBe(true);
+    expect(dits[0]).toBe(PHRASES_EXAMEN.terminer);
+    socrateParle(); socrateAFiniDeParler();
+    expect(commandeExamen('Oui.', ex)).toBe(true);
+    expect(termine).toBe(1);
+  });
+  it('les réponses restent des réponses', () => {
+    expect(reconnaitreExamen('Ma défense du projet est terminée depuis hier soir avec mes collègues')).toBeNull();
+    expect(reconnaitreExamen('La défense des enfants')).toBeNull();
+  });
+});
+
 describe('Essai 2, défaut 2 : formules de politesse autour des commandes', () => {
   it.each([
     ['Parlez lentement, s’il vous plaît.', 'lentement'],

@@ -11,6 +11,7 @@ export const MOTS_MAX = 8;
 const POLI = 's il te plait|s il vous plait|stp|svp|merci( beaucoup)?|pardon|excusez moi|excuse moi';
 const PREFIXE = new RegExp(`^((ok|bon|alors|euh|dis|dites|socrate|monsieur|${POLI}) )*(est ce que )?((tu peux|peux tu|pourrais tu|tu pourrais|vous pouvez|pouvez vous|pourriez vous|vous pourriez) )?`);
 const FIN = new RegExp(` (${POLI}|socrate|monsieur)$`);
+// « défense » mal transcrit par Gemini (essai réel : « Terminé la defensa. ») : defensa, défence, défenses.
 // « Oui » après « Voulez-vous terminer ? » : aussi « terminer », « je veux terminer », « oui terminez »…
 const OUI_TERMINER = /^(oui )*(terminer|termine|terminez|je (veux|voudrais) terminer|on termine|c est bon|valider|validez|envoyer|envoyez)( la defense)?$/;
 
@@ -33,7 +34,7 @@ export function reconnaitreExamen(texte: string, attente = false): CommandeExame
   if (!p || p.split(' ').length > MOTS_MAX) return null;
   p = p.replace(PREFIXE, '').replace(FIN, '').replace(FIN, '').trim();
   if (!p) return null;
-  if (/^((termine|terminez|terminer|finis|finissez|finir|arrete|arretez|arreter|clos|cloture|cloturez|cloturer|on termine|on arrete|je veux terminer|je voudrais terminer)( la| ma| cette)? (defense|soutenance|examen|epreuve)( orale)?|fin de (la )?(defense|soutenance|l examen)( orale)?|j ai (fini|termine)( ma defense| ma soutenance| l examen| mon examen)?|c est (fini|termine) pour moi)$/.test(p)) return 'terminer';
+  if (/^((termine|terminez|terminer|finis|finissez|finir|arrete|arretez|arreter|clos|cloture|cloturez|cloturer|on termine|on arrete|je veux terminer|je voudrais terminer)( la| ma| cette)? (defense|defenses|defensa|defence|defens|soutenance|examen|epreuve)( orale)?|fin de (la )?(defense|defenses|defensa|defence|defens|soutenance|l examen)( orale)?|j ai (fini|termine)( ma defense| ma soutenance| l examen| mon examen)?|c est (fini|termine) pour moi)$/.test(p)) return 'terminer';
   if (/^(taisez vous|tais toi|arretez|arrete|stop|silence|chut|stop silence)$/.test(p)) return 'silence';
   if (/^(combien de (temps|minutes)|depuis combien de temps|ca fait combien de temps|il (me |nous )?reste combien de temps|quel est le temps|on en est a combien de temps)( (ca fait|il reste|j ai parle|on a parle|que je parle|que ca dure|deja|encore|ecoule))*$/.test(p)) return 'temps';
   if (/^((parle|parlez|parler)( un peu)?( plus)? (lentement|doucement)|(parle|parlez|parler)( un peu)? moins vite|(plus )?lentement|moins vite|(plus )?doucement)( (un peu|svp|merci))*$/.test(p)) return 'lentement';
