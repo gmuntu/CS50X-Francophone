@@ -98,7 +98,7 @@ const FIN_POLITESSE = / (s il te plait|s il vous plait|stp|svp|merci|maintenant|
  * « dans la semaine 3, peux-tu m'expliquer le tri ? » n'ouvre rien.
  */
 // « Retiens que… » : la suite de la phrase, telle qu'elle a été dite (accents gardés), devient la note.
-const RETENIR = /^(?:(?:ok|bon|alors|euh|dis|bonjour|salut)[\s,]+)*(?:socrate[\s,]+)?(?:(?:est-ce que |est ce que )?(?:tu peux |peux-tu |peux tu )?)?(?:retiens|retenir|souviens-toi|souviens toi|rappelle-toi|rappelle toi|note|noter|garde en tête|n['’]oublie pas)(?:\s+(?:bien|aussi))?(?:\s+que\s+|\s+qu['’]|\s+de\s+|\s*:\s*|\s+)(.+)$/i;
+const RETENIR = /^(?:(?:ok|bon|alors|euh|dis|bonjour|salut)[\s,]+)*(?:socrate[\s,]+)?(?:(?:est-ce que |est ce que )?(?:tu peux |peux-tu |peux tu |vous pouvez |pouvez-vous |pouvez vous )?)?(?:retiens|retenez|retenir|souviens-toi|souviens toi|souvenez-vous|souvenez vous|rappelle-toi|rappelle toi|rappelez-vous|rappelez vous|note|notez|noter|garde en tête|gardez en tête|n['’]oublie pas|n['’]oubliez pas)(?:\s+(?:bien|aussi))?(?:\s+que\s+|\s+qu['’]|\s+de\s+|\s*:\s*|\s+)(.+)$/i;
 
 /** Commandes du responsable sur la clé USB, dites librement (voir reconnaitreCommande). */
 function commandeCleUsb(p: string): Commande | null {
@@ -131,9 +131,9 @@ export function reconnaitreCommande(texte: string): Commande | null {
   if (!p) return null;
   if (p.split(' ').length > 10) return commandeCleUsb(p); // phrase longue : une question, sauf une commande sur la clé USB
 
-  if (/^(qu est ce que tu sais (de|sur) moi|que sais tu (de|sur) moi|tu sais quoi (de|sur) moi|qu est ce que tu te rappelles de moi|lis (moi )?mon carnet|montre (moi )?mon carnet|(ouvre )?mon carnet|qu est ce qu il y a dans mon carnet)$/.test(p)) return { action: 'carnet_lire' };
-  if (/^(oublie|efface|supprime) (tout|toutes mes notes|tout mon carnet|mon carnet|tout ce que tu sais de moi)$|^vide mon carnet$/.test(p)) return { action: 'carnet_oublier_tout' };
-  if (/^(oublie|efface) (ca|cela|ceci|cette note|la derniere note|ma derniere note|ce que je viens de dire)$/.test(p)) return { action: 'carnet_oublier' };
+  if (/^(qu est ce que tu sais (de|sur) moi|que sais tu (de|sur) moi|tu sais quoi (de|sur) moi|qu est ce que tu te rappelles de moi|que savez vous (de|sur) moi|qu est ce que vous savez (de|sur) moi|lis (moi )?mon carnet|lisez (moi )?mon carnet|montre (moi )?mon carnet|montrez (moi )?mon carnet|(ouvre )?mon carnet|qu est ce qu il y a dans mon carnet)$/.test(p)) return { action: 'carnet_lire' };
+  if (/^(oublie|oubliez|efface|effacez|supprime|supprimez) (tout|toutes mes notes|tout mon carnet|mon carnet|tout ce que tu sais de moi|tout ce que vous savez de moi)$|^(vide|videz) mon carnet$/.test(p)) return { action: 'carnet_oublier_tout' };
+  if (/^(oublie|oubliez|efface|effacez) (ca|cela|ceci|cette note|la derniere note|ma derniere note|ce que je viens de dire)$/.test(p)) return { action: 'carnet_oublier' };
 
   // Responsable informatique
   if (/^((c est )?quelle (est la )?version( de savoiria)?( est installee| tourne| on a| il y a)?( sur (cet|l) ordinateur)?|c est quelle version)$/.test(p)) return { action: 'responsable_info', info: 'version' };
@@ -147,9 +147,9 @@ export function reconnaitreCommande(texte: string): Commande | null {
   if (/^((synchronise|synchroniser)( toi| l ordinateur| cet ordinateur)?( avec (le serveur|le site|savoiria|internet))?|lance la synchronisation)$/.test(p)) return { action: 'responsable_action', quoi: 'synchroniser' };
   if (/^((reviens|revenir|retourne|reviens en arriere) (a|sur|vers) (la version precedente|l ancienne version)|annule la (derniere )?mise a jour)$/.test(p)) return { action: 'responsable_action', quoi: 'revenir' };
 
-  if (/^(stop|arrete|arretes|arrete toi|tais toi|chut|silence|attends|attend|c est bon|ca suffit)$/.test(p)) return { action: 'silence' };
+  if (/^(stop|arrete|arretes|arretez|arrete toi|arretez vous|tais toi|taisez vous|chut|silence|attends|attend|attendez|c est bon|ca suffit)$/.test(p)) return { action: 'silence' };
 
-  if (/^(repete|repetes|repeter|redis|redis le|repete ca|redis ca|tu peux repeter|encore une fois|pardon|quoi|comment)( (ca|la phrase|ta reponse|ce que tu as dit|encore))?$/.test(p)) return { action: 'repeter' };
+  if (/^(repete|repetes|repetez|repeter|redis|redites|redis le|redites le|repete ca|repetez ca|redis ca|tu peux repeter|vous pouvez repeter|pouvez vous repeter|encore une fois|pardon|quoi|comment)( (ca|la phrase|ta reponse|votre reponse|ce que tu as dit|ce que vous avez dit|encore))?$/.test(p)) return { action: 'repeter' };
 
   if (/^(ou (est ce que )?j en suis|j en suis ou|ou en suis je|(quelle est |montre |donne |voir |dis )?(moi )?(ma progression|mon avancement)|qu est ce qu il me reste( a faire)?)$/.test(p)) return { action: 'ou_j_en_suis' };
 
@@ -166,12 +166,12 @@ export function reconnaitreCommande(texte: string): Commande | null {
   if (new RegExp(`^(${verbeAller}( (a|dans|sur|en))?( la| le)? )?(le )?(bonus|cybersecurite)$`).test(p)) return { action: 'ouvrir_semaine', semaine: 'bonus' };
   if (new RegExp(`^(${verbeAller}( (a|dans|sur|en))?( la)? )?salle (d )?etude$`).test(p)) return { action: 'salle_etude' };
 
-  if (/^(lance|lancer|demarre|demarrer|joue|jouer|mets|met|mettre|relance|reprends|reprendre|continue|play)( la| le)? (video|film|cours en video)( (en francais|en anglais))?$/.test(p)) return { action: 'lancer_video' };
-  if (/^((mets|met|mettre) (la )?(video )?en pause|pause( la video)?|arrete la video|stoppe la video|stop la video)$/.test(p)) return { action: 'pause_video' };
+  if (/^(lance|lancez|lancer|demarre|demarrez|demarrer|joue|jouez|jouer|mets|met|mettez|mettre|relance|relancez|reprends|reprenez|reprendre|continue|continuez|play)( la| le)? (video|film|cours en video)( (en francais|en anglais))?$/.test(p)) return { action: 'lancer_video' };
+  if (/^((mets|met|mettez|mettre) (la )?(video )?en pause|pause( la video)?|arrete la video|stoppe la video|stop la video)$/.test(p)) return { action: 'pause_video' };
 
-  if (/^(lis|lire|lis moi|lit|lit moi|tu lis|lecture( de)?)( moi)?( a voix haute)? (cette|la|ma|cette meme|toute la) page( a voix haute)?$/.test(p)) return { action: 'lire_page' };
+  if (/^(lis|lisez|lire|lis moi|lisez moi|lit|lit moi|tu lis|lecture( de)?)( moi)?( a voix haute)? (cette|la|ma|cette meme|toute la) page( a voix haute)?$/.test(p)) return { action: 'lire_page' };
 
-  if (/^(reprends|reprend|reprendre|on reprend|reprenons)( (le cours|ma lecon|mon cours|la ou (je me suis arrete|j en etais|on en etait)|ou je me suis arrete))?$/.test(p)) return { action: 'reprendre' };
+  if (/^(reprends|reprend|reprenez|reprendre|on reprend|reprenons)( (le cours|ma lecon|mon cours|la ou (je me suis arrete|j en etais|on en etait)|ou je me suis arrete))?$/.test(p)) return { action: 'reprendre' };
   if (/^(continue|continuons|on continue) (le cours|ma lecon|mon cours|la ou (je me suis arrete|j en etais|on en etait)|ou je me suis arrete)$/.test(p)) return { action: 'reprendre' };
 
   return null;

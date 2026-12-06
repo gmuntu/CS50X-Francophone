@@ -12,7 +12,7 @@ import { ajouterNote, oublierDerniere, oublierTout, phraseCarnet, resumeCarnet }
 export async function GET() {
   const session = await auth();
   const userId = session?.user?.id;
-  if (!userId) return Response.json({ erreur: 'Connecte-toi pour que je me souvienne de toi.' }, { status: 401 });
+  if (!userId) return Response.json({ erreur: 'Connectez-vous pour que je me souvienne de vous.' }, { status: 401 });
   const [phrase, resume] = await Promise.all([phraseCarnet(userId), resumeCarnet(userId)]);
   return Response.json({ phrase, resume }, { headers: { 'Cache-Control': 'no-store' } });
 }
@@ -20,7 +20,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const session = await auth();
   const userId = session?.user?.id;
-  if (!userId) return Response.json({ erreur: 'Connecte-toi pour que je me souvienne de toi.' }, { status: 401 });
+  if (!userId) return Response.json({ erreur: 'Connectez-vous pour que je me souvienne de vous.' }, { status: 401 });
   const corps = await request.json().catch(() => null) as { action?: unknown; texte?: unknown } | null;
   switch (corps?.action) {
     case 'ajouter': {
@@ -31,11 +31,11 @@ export async function POST(request: Request) {
     }
     case 'oublier': {
       const note = await oublierDerniere(userId);
-      return Response.json({ phrase: note ? `J'ai oublié ta dernière note : ${note.texte}.` : "Tu ne m'as encore rien demandé de retenir." });
+      return Response.json({ phrase: note ? `J'ai oublié votre dernière note : ${note.texte}.` : "Vous ne m'avez encore rien demandé de retenir." });
     }
     case 'oublier_tout': {
       const n = await oublierTout(userId);
-      return Response.json({ phrase: n ? `C'est fait : j'ai oublié tes ${n > 1 ? `${n} notes` : 'note'}. Tes quiz et ta progression ne changent pas.` : "Ton carnet était déjà vide." });
+      return Response.json({ phrase: n ? `C'est fait : j'ai oublié ${n > 1 ? `vos ${n} notes` : 'votre note'}. Vos quiz et votre progression ne changent pas.` : "Votre carnet était déjà vide." });
     }
     default:
       return Response.json({ erreur: 'Action inconnue.' }, { status: 400 });

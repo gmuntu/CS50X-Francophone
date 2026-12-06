@@ -151,9 +151,9 @@ export default function VoiceTutor({ moduleId, onActive, context: given, systemP
       <p className="text-xs text-muted-foreground">
         {error ?? hint ?? 'Conversation vocale en direct. Parlez naturellement, vous pouvez interrompre Socrate.'}
       </p>
-      {entendu && <p className="text-xs"><span className="font-bold">Toi :</span> {entendu}</p>}
+      {entendu && <p className="text-xs"><span className="font-bold">Vous :</span> {entendu}</p>}
       <p className="text-xs text-muted-foreground flex items-center gap-2">
-        <span className="flex-1">Tu peux aussi lui dire : « ouvre la semaine 3 », « lance la vidéo », « où j&apos;en suis ? », « retiens que… ».</span>
+        <span className="flex-1">Vous pouvez aussi lui dire : « ouvrez la semaine 3 », « lancez la vidéo », « où j&apos;en suis ? », « retenez que… ».</span>
         <AideCommandes />
       </p>
     </div>
@@ -204,7 +204,7 @@ function SocrateLocal({ mode, context, moduleId, onActive, bureau, liveEchoue }:
     return (
       <div data-pas-lu className="flex flex-col gap-2 p-4 rounded-2xl border border-rose-200 bg-rose-50">
         <p className="text-sm font-bold text-rose-800">✈ Pas d&apos;Internet : Socrate est en pause sur cet appareil.</p>
-        <p className="text-xs text-rose-700">Tu peux revoir la vidéo enregistrée. Socrate reviendra dès que tu seras connecté.</p>
+        <p className="text-xs text-rose-700">Vous pouvez revoir la vidéo enregistrée. Socrate reviendra dès que vous serez connecté.</p>
       </div>
     );
   }
@@ -219,7 +219,7 @@ function SocrateLocal({ mode, context, moduleId, onActive, bureau, liveEchoue }:
         <span className="self-start text-[10px] font-bold text-amber-700 bg-amber-500/15 px-2 py-0.5 rounded-full">✈ Socrate local · sans Internet</span>
         {ORDINATEUR_LOCAL && <BadgeMoteur className="ml-auto" />}
       </div>
-      {liveEchoue && <p className="text-xs text-muted-foreground">La conversation en direct (Gemini Live) n’a pas répondu : Socrate continue sur cet ordinateur. Appuie pour parler.</p>}
+      {liveEchoue && <p className="text-xs text-muted-foreground">La conversation en direct (Gemini Live) n’a pas répondu : Socrate continue sur cet ordinateur. Appuyez pour parler.</p>}
       <div className="flex items-center gap-3">
         <button type="button" onClick={basculer} aria-pressed={etat !== 'idle'} className={`px-5 py-3 rounded-xl text-sm font-bold text-white flex items-center gap-2 transition-all ${couleur}`}>
           {etat === 'thinking' ? <Loader2 className="w-4 h-4 animate-spin" /> : etat === 'speaking' ? <Volume2 className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -231,16 +231,16 @@ function SocrateLocal({ mode, context, moduleId, onActive, bureau, liveEchoue }:
           </button>
         )}
       </div>
-      {question && <p className="text-xs"><span className="font-bold">Toi :</span> {question}</p>}
+      {question && <p className="text-xs"><span className="font-bold">Vous :</span> {question}</p>}
       {reponse && <p className="text-sm bg-muted/40 rounded-xl p-3"><span className="font-bold">Socrate :</span> {reponse}</p>}
       <p className="text-xs text-muted-foreground">
         {suivi
           ? 'Conversation vocale sur cet ordinateur. Parlez naturellement : Socrate répond quand vous vous taisez, puis vous écoute à nouveau. Parlez pendant qu’il répond pour l’interrompre.'
-          : <>Pas d&apos;Internet : Socrate t&apos;aide grâce à cet ordinateur. Appuie pour parler, appuie encore quand tu as fini. Parle pendant qu&apos;il répond pour l&apos;interrompre.</>}
+          : <>Pas d&apos;Internet : Socrate vous aide grâce à cet ordinateur. Appuyez pour parler, appuyez encore quand vous avez fini. Parlez pendant qu&apos;il répond pour l&apos;interrompre.</>}
       </p>
       {ORDINATEUR_LOCAL && (
         <p className="text-xs text-muted-foreground flex items-center gap-2">
-          <span className="flex-1">Tu peux aussi lui dire : « ouvre la semaine 3 », « lance la vidéo », « où j&apos;en suis ? », « lis-moi cette page », « retiens que… ».</span>
+          <span className="flex-1">Vous pouvez aussi lui dire : « ouvrez la semaine 3 », « lancez la vidéo », « où j&apos;en suis ? », « lisez-moi cette page », « retenez que… ».</span>
           <AideCommandes />
         </p>
       )}

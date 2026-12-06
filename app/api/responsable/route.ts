@@ -21,7 +21,7 @@ async function responsable(): Promise<string | Response> {
   if (!LOCAL()) return refus('Ces commandes n’existent que sur un ordinateur d’école SavoirIA.', 404);
   const session = await auth();
   const id = session?.user?.id;
-  if (!id) return refus('Connecte-toi d’abord.', 401);
+  if (!id) return refus('Connectez-vous d’abord.', 401);
   if ((await roleActuel()) !== 'ADMIN') return refus('Cette commande est réservée au responsable informatique.', 403);
   return id;
 }
@@ -60,5 +60,5 @@ export async function POST(request: Request) {
   const r = await lancerAction(corps.action);
   noter(r.ok ? 'lancé' : `refusé : ${r.message}`);
   if (!r.ok) return refus(r.message, 409);
-  return Response.json({ phrase: `C'est parti : je vais ${NOMS_ACTIONS[corps.action]}. Je te dirai chaque étape.` });
+  return Response.json({ phrase: `C'est parti : je vais ${NOMS_ACTIONS[corps.action]}. Je vous dirai chaque étape.` });
 }

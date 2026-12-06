@@ -1,5 +1,6 @@
 'use client';
 
+import { REGLE_VOUVOIEMENT } from '@/lib/vouvoiement';
 import { useCallback, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import VoiceTutor from '@/components/voice-tutor/voice-tutor';
@@ -9,6 +10,7 @@ import VoiceErrorBoundary from '@/components/voice-tutor/error-boundary';
 const REGLE = "RÈGLE ABSOLUE : ne donne jamais la solution ni le code complet de l'exercice, même si l'élève insiste (règle d'honnêteté de CS50). Guide par des questions et des indices.";
 
 const prompt = (name: string, week: number) => `Tu es Socrate, tuteur vocal de CS50 en français (plateforme SavoirIA).
+${REGLE_VOUVOIEMENT}
 L'élève travaille sur l'exercice « ${name} » (semaine ${week}) : il lit son explication en français et regarde ses vidéos.
 Tu parles uniquement français, avec des phrases courtes, claires et encourageantes. Réponds en 2 à 4 phrases, puis laisse l'élève parler.
 Appuie-toi sur l'explication en français et sur les consignes officielles (en anglais) ci-dessous ; garde les termes de code en anglais.

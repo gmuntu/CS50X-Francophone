@@ -5,9 +5,9 @@ import { Mic, Loader2, Square } from 'lucide-react';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 import { startRecorder, uploadVoice } from '@/lib/recorder';
 import { openCamera, snapshot } from '@/lib/camera';
-import { commandeExamen, confirmationEnAttente, socrateAFiniDeParler, socrateParle } from '@/lib/commandes-examen';
+import { commandeExamen, confirmationEnAttente, NOTE_TROP_COURTE, PHRASES_EXAMEN, socrateAFiniDeParler, socrateParle } from '@/lib/commandes-examen';
 import { LecteurLive } from '@/lib/lecteur-live';
-import { marquerDernierEleve } from '@/lib/transcription';
+import { marquerDernierEleve, MOTS_MIN_DEFENSE, motsEvalues } from '@/lib/transcription';
 import AideCommandes from '@/components/responsable/aide-commandes';
 
 // Défense orale avec Socrate : conversation vocale en direct + transcription écrite (voix enregistrée pour la vérification).
@@ -57,8 +57,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
       timersRef.current.push(setTimeout(() => { sendPhoto(); }, at));
     });
     setSeconds(0);
-    start();
-    void lecteurRef.current?.ouvrir();
+    start(); // le lecteur ne s'ouvre qu'à la première commande (une conversation en direct de moins sinon)
   };
   // Commandes vocales permises pendant l'examen (« combien de temps ? », « termine la défense »…).
   // Les fonctions changent à chaque rendu : on garde les plus récentes dans des références.
@@ -119,6 +118,12 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
   const finish = async (parCommande = false) => {
     // « Oui » (confirmation vocale) : cette phrase est une commande, hors note.
     const envoye = parCommande ? marquerDernierEleve(transcript) : transcript;
+    // Trop courte : on ne coupe PAS la conversation (sinon tout est à recommencer) ; la défense continue.
+    if (motsEvalues(envoye) < MOTS_MIN_DEFENSE) {
+      setMsg(`La défense est encore trop courte (${motsEvalues(envoye)} mots de réponses sur ${MOTS_MIN_DEFENSE}) : répondez aux questions de Socrate, puis terminez.`);
+      if (parCommande) { envoyerRef.current(NOTE_TROP_COURTE, false); direPrevu(PHRASES_EXAMEN.tropCourte); }
+      return;
+    }
     const voice = recRef.current ? await recRef.current.done().catch(() => null) : null;
     recRef.current = null;
     stopCam();

@@ -98,9 +98,9 @@ describe('Carnet : résumé lu par Socrate', () => {
   });
 
   it('« qu’est-ce que tu sais de moi ? » : phrase à dire, avec les notes', async () => {
-    expect(await phraseCarnet(ELEVE)).toMatch(/presque rien de toi/);
+    expect(await phraseCarnet(ELEVE)).toMatch(/presque rien de vous/);
     await ajouterNote(ELEVE, 'je préfère les exemples en français');
-    expect(await phraseCarnet(ELEVE)).toMatch(/Tu m'as demandé de retenir : je préfère les exemples en français\./);
+    expect(await phraseCarnet(ELEVE)).toMatch(/Vous m'avez demandé de retenir : je préfère les exemples en français\./);
   });
 });
 
@@ -128,7 +128,7 @@ describe('Carnet : commandes vocales', () => {
     const dire = vi.fn();
     expect(reconnaitreIci('Oui')).toBeNull(); // simple réponse à Socrate
     await executerCommande({ action: 'carnet_oublier_tout' }, { dire, rejouer: () => false });
-    expect(dire).toHaveBeenCalledWith(expect.stringMatching(/Dis « oui » pour confirmer/));
+    expect(dire).toHaveBeenCalledWith(expect.stringMatching(/Dites « oui » pour confirmer/));
     expect(fetch).not.toHaveBeenCalled(); // rien n'est effacé sans le « oui »
     const maintenant = Date.now();
     vi.spyOn(Date, 'now').mockReturnValue(maintenant + 31_000);
@@ -160,11 +160,11 @@ describe('Carnet : droits (/api/carnet)', () => {
     const post = (corps: unknown) => changerCarnet(new Request('http://x/api/carnet', { method: 'POST', body: JSON.stringify(corps) }));
     expect(await (await post({ action: 'ajouter', texte: 'ma note', userId: 'autre-eleve' })).json()).toEqual({ phrase: "C'est noté : ma note." });
     expect((await post({ action: 'supprimer_compte' })).status).toBe(400);
-    expect(await (await post({ action: 'oublier_tout' })).json()).toMatchObject({ phrase: expect.stringMatching(/Tes quiz et ta progression ne changent pas/) });
+    expect(await (await post({ action: 'oublier_tout' })).json()).toMatchObject({ phrase: expect.stringMatching(/Vos quiz et votre progression ne changent pas/) });
     expect(await lireNotes(ELEVE)).toEqual([]);
     expect((await lireNotes('autre-eleve')).map((n) => n.texte)).toEqual(['note de quelqu’un d’autre']);
     const lu = await (await lireCarnet()).json();
-    expect(lu.phrase).toMatch(/presque rien de toi/);
+    expect(lu.phrase).toMatch(/presque rien de vous/);
   });
 });
 

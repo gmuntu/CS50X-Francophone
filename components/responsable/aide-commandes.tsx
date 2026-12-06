@@ -4,17 +4,17 @@ import { useState } from 'react';
 import { useSession } from 'next-auth/react';
 
 const ELEVE = [
-  ['« Ouvre la semaine 3 »', 'ouvre la leçon de cette semaine'],
+  ['« Ouvrez la semaine 3 »', 'ouvre la leçon de cette semaine'],
   ['« Salle d’étude »', 'ouvre la Salle d’étude'],
-  ['« Lance la vidéo » / « Mets la vidéo en pause »', ''],
-  ['« Reprends »', 'retourne où tu t’étais arrêté'],
-  ['« Où j’en suis ? »', 'ta progression'],
-  ['« Lis-moi cette page »', 'lecture à voix haute'],
-  ['« Répète »', 'Socrate redit sa réponse'],
-  ['« Tais-toi »', 'Socrate s’arrête'],
-  ['« Retiens que … »', 'Socrate le note dans ton carnet'],
-  ['« Qu’est-ce que tu sais de moi ? »', 'Socrate lit ton carnet'],
-  ['« Oublie ça » / « Oublie tout »', 'efface tes notes (jamais tes quiz ni ta progression)'],
+  ['« Lancez la vidéo » / « Mettez la vidéo en pause »', ''],
+  ['« Reprenez »', 'retourne où vous vous étiez arrêté'],
+  ['« Où j’en suis ? »', 'votre progression'],
+  ['« Lisez-moi cette page »', 'lecture à voix haute'],
+  ['« Répétez »', 'Socrate redit sa réponse'],
+  ['« Taisez-vous »', 'Socrate s’arrête'],
+  ['« Retenez que … »', 'Socrate le note dans votre carnet'],
+  ['« Que savez-vous de moi ? »', 'Socrate lit votre carnet'],
+  ['« Oubliez ça » / « Oubliez tout »', 'efface vos notes (jamais vos quiz ni votre progression)'],
 ];
 const RESPONSABLE = [
   ['« Quelle version est installée ? »', ''],
@@ -57,7 +57,7 @@ export default function AideCommandes({ mode }: { mode?: 'examen' } = {}) {
             </>
           ) : (
             <>
-          <p className="font-bold">Tu peux dire à Socrate :</p>
+          <p className="font-bold">Vous pouvez dire à Socrate :</p>
           <ul className="space-y-1">{ELEVE.map(ligne)}</ul>
             </>
           )}

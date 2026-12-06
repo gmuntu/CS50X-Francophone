@@ -110,7 +110,9 @@ export const PHRASES_EXAMEN = {
   terminer: 'Voulez-vous terminer la défense et l’envoyer ? Dites « oui » pour terminer, ou « non » pour continuer.',
   refuser: "D'accord, la défense continue.",
   interdite: 'Pendant la défense orale, je ne peux pas faire cela. Dites « terminez la défense » d’abord.',
+  tropCourte: 'La défense est encore trop courte. Répondez aux questions de Socrate, puis dites « terminez la défense ».',
 };
+export const NOTE_TROP_COURTE = "[NOTE DE L'APPLICATION — ne réponds pas à cette note] L'élève a voulu terminer, mais la défense est trop courte : elle continue. Reprends ta question en cours, en français.";
 const NOTE = "[NOTE DE L'APPLICATION — ne réponds pas à cette note] La dernière phrase de l'élève était une commande pour l'application, pas une réponse à ta question : ignore-la et ne la commente pas. L'application lui a déjà répondu. Continue la défense normalement, en français, quand il reprendra la parole.";
 
 /**
