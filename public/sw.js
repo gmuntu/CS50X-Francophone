@@ -11,7 +11,7 @@ const STATIC_VERSION = 'v4-logo-s'; // si on change : changer aussi STATIC_CACHE
 const STATIC = `savoiria-static-${STATIC_VERSION}`;
 const AUDIO = 'savoiria-audio'; // non versionné : on garde les podcasts téléchargés entre les mises à jour
 const OFFLINE_URL = '/hors-ligne';
-const PRECACHE = [OFFLINE_URL, '/icons/icon-192.png', '/icons/icon-512.png', '/icons/favicon-64.png', '/brand/logo-mark.webp', '/brand/logo-mark-light.webp'];
+const PRECACHE = [OFFLINE_URL, '/icons/icon-192.png', '/icons/icon-512.png', '/icons/favicon-64.png', '/brand/logo-mark.webp', '/brand/logo-mark-light.webp', '/brand/cgg-live-fond.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(STATIC).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));

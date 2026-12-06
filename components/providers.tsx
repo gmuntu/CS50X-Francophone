@@ -3,6 +3,7 @@
 import { SessionProvider } from 'next-auth/react';
 import { Toaster } from 'sonner';
 import PwaRegister from '@/components/pwa/pwa-register';
+import IntroAccueil from '@/components/accueil/intro-accueil';
 import DemandePin from '@/components/responsable/demande-pin';
 import SuiviAction from '@/components/responsable/suivi-action';
 
@@ -13,6 +14,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <SessionProvider>
       {children}
+      <IntroAccueil />
       <PwaRegister />
       {ORDINATEUR_LOCAL && <DemandePin />}
       {ORDINATEUR_LOCAL && <SuiviAction />}
