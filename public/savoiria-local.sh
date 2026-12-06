@@ -282,11 +282,12 @@ for H in /home/*; do
   done
 done
 
-# Micro autorisé d'office pour SavoirIA local (pas de fenêtre de permission pour l'étudiant)
+# Micro autorisé d'office pour SavoirIA local (pas de fenêtre de permission pour l'étudiant) ; son autorisé dès le
+# lancement (voix de l'accueil « Bonjour [prénom], bienvenue sur SavoirIA », sans attendre un premier clic)
 for D in /etc/chromium-browser/policies/managed /etc/chromium/policies/managed; do
   mkdir -p "$D"
   cat > "$D/savoiria-local.json" <<EOF
-{ "AudioCaptureAllowedUrls": ["$LOCAL_URL", "http://127.0.0.1:$PORT"] }
+{ "AudioCaptureAllowedUrls": ["$LOCAL_URL", "http://127.0.0.1:$PORT"], "AutoplayAllowlist": ["$LOCAL_URL", "http://127.0.0.1:$PORT"] }
 EOF
 done
 
