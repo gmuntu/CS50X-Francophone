@@ -156,3 +156,15 @@
   body:has(.classe-infographie) .classe-infographie, body:has(.classe-infographie) .classe-infographie * { visibility: visible; }
   body:has(.classe-infographie) .classe-infographie { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Accueil au lancement (components/accueil) : voile sombre posé AVANT le premier affichage, retiré à la fin de
+   l'animation. Sécurité : si le site ne démarre pas, le voile s'efface tout seul après 12 s. */
+html.accueil::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  background: #050814;
+  animation: accueil-secours 0s linear 12s forwards;
+}
+@keyframes accueil-secours { to { visibility: hidden; } }
