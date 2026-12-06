@@ -42,3 +42,44 @@ describe('Essai 4 : lignes de la transcription réelle', () => {
     expect(c).toMatch(/ouvrir une page, une semaine[^\n]*ne le fais pas/);
   });
 });
+
+describe('Essai 6 : lignes de la transcription réelle', () => {
+  it('« terminer la défensive » et « termine la défense, quoi » : commande « terminer »', () => {
+    for (const t of ['terminer la défensive', 'Terminer la défensive.', 'Termine la défense, quoi.', 'Terminez la défense, hein', 'terminer la défensif'])
+      expect(reconnaitreExamen(t), t).toBe('terminer');
+  });
+  it('les vraies réponses de l’essai restent des réponses', () => {
+    for (const r of ['Ferme la méthode comme maintenant termine la défense, quoi.', 'les réseaux sociaux', 'Merci.',
+      'Qu’est-ce que je ferai différemment ? Ben, qu’est-ce que je ferai différemment ?', 'Une stratégie défensive'])
+      expect(reconnaitreExamen(r), r).toBeNull();
+  });
+});
+
+describe('Essai 7 : lignes de la transcription réelle', () => {
+  it('formes de « Terminer la défense » entendues : commande « terminer »', () => {
+    for (const t of ['Hey, terminer la défense.', 'Amen. Terminer la la défense quand même.', 'Je dirais à terminer la défense.',
+      'Aí. Terminei a defesa.', 'Terminé la défense. Oui.', 'terminer la défense'])
+      expect(reconnaitreExamen(t), t).toBe('terminer');
+  });
+  it('pendant la question « Voulez-vous terminer ? » : « Terminé la défense. Oui. » confirme', () => {
+    for (const t of ['Terminé la défense. Oui.', 'Terminer la défense, oui', 'Oui.', 'terminer la défense'])
+      expect(reconnaitreExamen(t, true), t).toBe('confirmer');
+  });
+  it('les vraies réponses de l’essai restent des réponses', () => {
+    for (const r of ['Acheter quoi ta défense.', 'Est-ce que vous vous êtes parents ?', 'Okay. Merci. de le préciser.', 'un nuit formidable',
+      'C’est logique, non ?', 'J’ai modifié', 'Qu’est-ce que je ferai différemment ?', 'Je dirais que la défense de mon projet est solide',
+      'Ai-je bien répondu ?', 'Amen.'])
+      expect(reconnaitreExamen(r), r).toBeNull();
+  });
+});
+
+describe('Essai 8 : « J’ai dit terminer la défense »', () => {
+  it('« J’ai dit terminer la défense. » et « Je dis terminer la défense » : commande « terminer »', () => {
+    for (const t of ['J’ai dit terminer la défense.', 'J\'ai dit de terminer la défense', 'Je dis terminer la défense'])
+      expect(reconnaitreExamen(t), t).toBe('terminer');
+  });
+  it('les vraies réponses restent des réponses', () => {
+    for (const r of ['J’ai dit que mon projet était utile.', 'aussi si je devais faire ce projet. Je commence à être émotionnel.', 'être volé', 'réformer s’il vous plaît'])
+      expect(reconnaitreExamen(r), r).toBeNull();
+  });
+});
