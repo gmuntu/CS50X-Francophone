@@ -54,3 +54,21 @@ describe('Essai 6 : lignes de la transcription réelle', () => {
       expect(reconnaitreExamen(r), r).toBeNull();
   });
 });
+
+describe('Essai 7 : lignes de la transcription réelle', () => {
+  it('formes de « Terminer la défense » entendues : commande « terminer »', () => {
+    for (const t of ['Hey, terminer la défense.', 'Amen. Terminer la la défense quand même.', 'Je dirais à terminer la défense.',
+      'Aí. Terminei a defesa.', 'Terminé la défense. Oui.', 'terminer la défense'])
+      expect(reconnaitreExamen(t), t).toBe('terminer');
+  });
+  it('pendant la question « Voulez-vous terminer ? » : « Terminé la défense. Oui. » confirme', () => {
+    for (const t of ['Terminé la défense. Oui.', 'Terminer la défense, oui', 'Oui.', 'terminer la défense'])
+      expect(reconnaitreExamen(t, true), t).toBe('confirmer');
+  });
+  it('les vraies réponses de l’essai restent des réponses', () => {
+    for (const r of ['Acheter quoi ta défense.', 'Est-ce que vous vous êtes parents ?', 'Okay. Merci. de le préciser.', 'un nuit formidable',
+      'C’est logique, non ?', 'J’ai modifié', 'Qu’est-ce que je ferai différemment ?', 'Je dirais que la défense de mon projet est solide',
+      'Ai-je bien répondu ?', 'Amen.'])
+      expect(reconnaitreExamen(r), r).toBeNull();
+  });
+});

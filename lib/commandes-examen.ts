@@ -10,13 +10,21 @@ export const MOTS_MAX = 8;
 // Formules de politesse et mots d'appel autour d'une commande (« Socrate, parlez lentement, s'il vous plaît »).
 const POLI = 's il te plait|s il vous plait|stp|svp|merci( beaucoup)?|pardon|excusez moi|excuse moi';
 // Petits mots de début mal transcrits (« Ja. Ouvre la semaine 2 », « Euh, combien de temps »).
-const HESITATIONS = 'ja|ah|eh|euh|heu|hum|hmm|bah|ben|oh|allo|alo|hein|donc|et';
+// (« Hey, terminer la défense », « Amen. Terminer… », « Aí. Terminei a defesa », « Je dirais à terminer la défense »)
+const HESITATIONS = 'ja|ah|eh|euh|heu|hum|hmm|bah|ben|oh|allo|alo|hein|donc|et|hey|he|amen|ai|je dirais a|je dirais|je dis';
 const PREFIXE = new RegExp(`^((ok|bon|alors|dis|dites|socrate|monsieur|${HESITATIONS}|${POLI}) )*(est ce que )?((tu peux|peux tu|pourrais tu|tu pourrais|vous pouvez|pouvez vous|pourriez vous|vous pourriez) )?`);
 // « …, quoi », « …, hein » en fin de commande (« termine la défense, quoi ») : retirés aussi.
-const FIN = new RegExp(` (${POLI}|socrate|monsieur|quoi|hein|donc|alors)$`);
+const FIN = new RegExp(` (${POLI}|socrate|monsieur|quoi|hein|donc|alors|quand meme)$`);
 // « défense » mal transcrit par Gemini (essais réels : « Terminé la defensa. », « terminer la défensive ») : defensa, défence, défenses, défensive.
 // « Oui » après « Voulez-vous terminer ? » : aussi « terminer », « je veux terminer », « oui terminez »…
-const OUI_TERMINER = /^(oui )*(terminer|termine|terminez|je (veux|voudrais) terminer|on termine|c est bon|valider|validez|envoyer|envoyez)( la defense)?$/;
+// « défense » telle que Gemini la transcrit parfois (y compris en portugais : « terminei a defesa »).
+const DEF = 'defense|defenses|defensa|defence|defens|defensive|defensif|defesa';
+const TERMINER = 'termine|terminez|terminer|terminei|termina|terminar|finis|finissez|finir|arrete|arretez|arreter|clos|cloture|cloturez|cloturer|on termine|on arrete|je veux terminer|je voudrais terminer';
+// « Terminer la défense » (avec ou sans « oui » à la fin : « Terminé la défense. Oui. »)
+const TERMINER_DEFENSE = new RegExp(`^((${TERMINER})( la| ma| cette| a| o)? (${DEF}|soutenance|examen|epreuve)( orale)?|fin de (la )?(${DEF}|soutenance|l examen)( orale)?|j ai (fini|termine)( ma defense| ma soutenance| l examen| mon examen)?|c est (fini|termine) pour moi)( oui)?$`);
+// « Oui » après « Voulez-vous terminer ? » : aussi « terminer », « je veux terminer », « oui terminez »,
+// « terminer la défense, oui »…
+const OUI_TERMINER = new RegExp(`^(oui )*(terminer|termine|terminez|terminei|je (veux|voudrais) terminer|on termine|c est bon|valider|validez|envoyer|envoyez)(( la| a)? (${DEF}))?( oui)?$`);
 
 /**
  * Reconnaît une commande d'examen. `attente` : une confirmation (« termine la défense ») attend « oui » / « non ».
@@ -40,7 +48,7 @@ export function reconnaitreExamen(texte: string, attente = false): CommandeExame
   if (!p || p.split(' ').length > MOTS_MAX) return null;
   p = p.replace(PREFIXE, '').replace(FIN, '').replace(FIN, '').trim();
   if (!p) return null;
-  if (/^((termine|terminez|terminer|finis|finissez|finir|arrete|arretez|arreter|clos|cloture|cloturez|cloturer|on termine|on arrete|je veux terminer|je voudrais terminer)( la| ma| cette)? (defense|defenses|defensa|defence|defens|defensive|defensif|soutenance|examen|epreuve)( orale)?|fin de (la )?(defense|defenses|defensa|defence|defens|defensive|defensif|soutenance|l examen)( orale)?|j ai (fini|termine)( ma defense| ma soutenance| l examen| mon examen)?|c est (fini|termine) pour moi)$/.test(p)) return 'terminer';
+  if (TERMINER_DEFENSE.test(p)) return 'terminer';
   if (/^(taisez vous|tais toi|arretez|arrete|stop|silence|chut|stop silence)$/.test(p)) return 'silence';
   if (/^(combien de (temps|minutes)|depuis combien de temps|ca fait combien de temps|il (me |nous )?reste combien de temps|quel est le temps|on en est a combien de temps)( (ca fait|il reste|j ai parle|on a parle|que je parle|que ca dure|deja|encore|ecoule))*$/.test(p)) return 'temps';
   if (/^((parle|parlez|parler)( un peu)?( plus)? (lentement|doucement)|(parle|parlez|parler)( un peu)? moins vite|(plus )?lentement|moins vite|(plus )?doucement)( (un peu|svp|merci))*$/.test(p)) return 'lentement';
