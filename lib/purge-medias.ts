@@ -4,6 +4,8 @@
 //   (elle sert à toutes ses formations : un projet en cours la garde).
 // La transcription écrite, la note et l'attestation restent (formateur, attestation).
 // Une référence n'est retirée de la base que si son fichier est bien supprimé : sinon, nouvel essai le lendemain.
+// MODE SIMULATION (par défaut) : la tâche compte seulement ce qu'elle supprimerait (journal + page admin des
+// projets). La vraie suppression ne démarre qu'avec le réglage PURGE_MEDIAS_ACTIVE=1 (Vercel ou .env de l'école).
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { deleteBlob } from '@/lib/blob';
@@ -23,11 +25,15 @@ async function supprimerTous(urls: (string | null | undefined)[]): Promise<boole
   return ok;
 }
 
-export type BilanPurge = { projets: number; empreintes: number; echecs: number };
+export type BilanPurge = { mode: 'simulation' | 'suppression'; eleves: number; projets: number; empreintes: number; fichiers: number; echecs: number };
 
-export async function purgerMediasExpires(maintenant = new Date()): Promise<BilanPurge> {
+/** Vraie suppression seulement si le propriétaire l'a activée (réglage PURGE_MEDIAS_ACTIVE=1). */
+export const suppressionActive = () => process.env.PURGE_MEDIAS_ACTIVE === '1';
+
+export async function purgerMediasExpires(maintenant = new Date(), simulation = !suppressionActive()): Promise<BilanPurge> {
   const limite = dateLimite(maintenant);
-  const bilan: BilanPurge = { projets: 0, empreintes: 0, echecs: 0 };
+  const bilan: BilanPurge = { mode: simulation ? 'simulation' : 'suppression', eleves: 0, projets: 0, empreintes: 0, fichiers: 0, echecs: 0 };
+  const eleves = new Set<string>();
 
   // 1. Médias d'examen des projets validés depuis plus de 6 mois
   const projets = await prisma.finalProject.findMany({
@@ -35,10 +41,13 @@ export async function purgerMediasExpires(maintenant = new Date()): Promise<Bila
       status: 'VALIDATED', reviewedAt: { lte: limite },
       OR: [{ voiceRefUrl: { not: null } }, { voiceDefenseUrl: { not: null } }, { examFaceUrls: { not: Prisma.DbNull } }],
     },
-    select: { id: true, voiceRefUrl: true, voiceDefenseUrl: true, examFaceUrls: true },
+    select: { id: true, userId: true, voiceRefUrl: true, voiceDefenseUrl: true, examFaceUrls: true },
   });
   for (const p of projets) {
-    if (await supprimerTous([p.voiceRefUrl, p.voiceDefenseUrl, ...faceList(p.examFaceUrls)])) {
+    const urls = [p.voiceRefUrl, p.voiceDefenseUrl, ...faceList(p.examFaceUrls)].filter(Boolean);
+    if (simulation) { bilan.projets++; bilan.fichiers += urls.length; eleves.add(p.userId); continue; }
+    if (await supprimerTous(urls)) {
+      bilan.fichiers += urls.length; eleves.add(p.userId);
       await prisma.finalProject.update({ where: { id: p.id }, data: { voiceRefUrl: null, voiceDefenseUrl: null, examFaceUrls: Prisma.DbNull } });
       bilan.projets++;
     } else bilan.echecs++;
@@ -55,12 +64,16 @@ export async function purgerMediasExpires(maintenant = new Date()): Promise<Bila
     const gardes = new Set(encore.map((p) => p.userId));
     const empreintes = await prisma.identityProfile.findMany({ where: { userId: { in: candidats.filter((u) => !gardes.has(u)) } } });
     for (const e of empreintes) {
-      if (await supprimerTous([...faceList(e.faceUrls), e.voiceUrl])) {
+      const urls = [...faceList(e.faceUrls), e.voiceUrl].filter(Boolean);
+      if (simulation) { bilan.empreintes++; bilan.fichiers += urls.length; eleves.add(e.userId); continue; }
+      if (await supprimerTous(urls)) {
+        bilan.fichiers += urls.length; eleves.add(e.userId);
         await prisma.identityProfile.delete({ where: { id: e.id } });
         bilan.empreintes++;
       } else bilan.echecs++;
     }
   }
+  bilan.eleves = eleves.size;
   return bilan;
 }
 

@@ -67,12 +67,12 @@ const empreinte = (userId: string): Empreinte => {
 };
 const restants = (userId: string) => [...fichiers].filter((f) => f.includes(`/${userId}-`));
 
-beforeEach(() => { base.projets = []; base.empreintes = []; fichiers.clear(); refuses.clear(); });
+beforeEach(() => { base.projets = []; base.empreintes = []; fichiers.clear(); refuses.clear(); vi.unstubAllEnvs(); vi.stubEnv('PURGE_MEDIAS_ACTIVE', '1'); });
 
 describe('Suppression 6 mois après la validation', () => {
   it('validé il y a 6 mois et 1 jour : visage et voix supprimés ; transcription et note gardées', async () => {
     const p = projet('ana', 'VALIDATED', ilYa(6, 1)); empreinte('ana');
-    expect(await purgerMediasExpires(MAINTENANT)).toEqual({ projets: 1, empreintes: 1, echecs: 0 });
+    expect(await purgerMediasExpires(MAINTENANT)).toMatchObject({ mode: 'suppression', projets: 1, empreintes: 1, echecs: 0 });
     expect(restants('ana')).toEqual([]);
     expect(p).toMatchObject({ voiceRefUrl: null, voiceDefenseUrl: null, examFaceUrls: null, status: 'VALIDATED' });
     expect(p.defenseTranscript).toEqual([{ who: 'eleve', text: 'ma réponse' }]);
@@ -80,32 +80,57 @@ describe('Suppression 6 mois après la validation', () => {
   });
   it('validé il y a 5 mois : rien n’est supprimé', async () => {
     projet('bob', 'VALIDATED', ilYa(5)); empreinte('bob');
-    expect(await purgerMediasExpires(MAINTENANT)).toEqual({ projets: 0, empreintes: 0, echecs: 0 });
+    expect(await purgerMediasExpires(MAINTENANT)).toMatchObject({ mode: 'suppression', projets: 0, empreintes: 0, echecs: 0 });
     expect(restants('bob')).toHaveLength(8);
   });
   it.each(['SUBMITTED', 'DEFENDED', 'REDO'])('projet non validé (%s), même ancien : rien n’est supprimé', async (s) => {
     projet('cam', s, s === 'REDO' ? ilYa(9) : null); empreinte('cam');
-    expect(await purgerMediasExpires(MAINTENANT)).toEqual({ projets: 0, empreintes: 0, echecs: 0 });
+    expect(await purgerMediasExpires(MAINTENANT)).toMatchObject({ mode: 'suppression', projets: 0, empreintes: 0, echecs: 0 });
     expect(restants('cam')).toHaveLength(8);
   });
   it('une autre formation en cours : médias de l’ancien examen supprimés, empreinte GARDÉE', async () => {
     projet('dia', 'VALIDATED', ilYa(7)); const enCours = projet('dia', 'DEFENDED', null); empreinte('dia');
-    expect(await purgerMediasExpires(MAINTENANT)).toEqual({ projets: 1, empreintes: 0, echecs: 0 });
+    expect(await purgerMediasExpires(MAINTENANT)).toMatchObject({ mode: 'suppression', projets: 1, empreintes: 0, echecs: 0 });
     expect(base.empreintes).toHaveLength(1);
     expect(enCours.voiceDefenseUrl).not.toBeNull();
   });
   it('fichier impossible à supprimer : la référence reste (nouvel essai le lendemain)', async () => {
     const p = projet('eva', 'VALIDATED', ilYa(8)); const e = empreinte('eva');
     refuses.add(p.voiceDefenseUrl!); refuses.add(e.voiceUrl);
-    expect(await purgerMediasExpires(MAINTENANT)).toEqual({ projets: 0, empreintes: 0, echecs: 2 });
+    expect(await purgerMediasExpires(MAINTENANT)).toMatchObject({ mode: 'suppression', projets: 0, empreintes: 0, echecs: 2 });
     expect(p.voiceDefenseUrl).not.toBeNull();
     expect(base.empreintes).toHaveLength(1);
     refuses.clear();
-    expect(await purgerMediasExpires(MAINTENANT)).toEqual({ projets: 1, empreintes: 1, echecs: 0 });
+    expect(await purgerMediasExpires(MAINTENANT)).toMatchObject({ mode: 'suppression', projets: 1, empreintes: 1, echecs: 0 });
     expect(restants('eva')).toEqual([]);
   });
   it('date limite : exactement 6 mois avant', () => {
     expect(dateLimite(MAINTENANT).toISOString()).toBe('2027-01-01T12:00:00.000Z');
+  });
+});
+
+describe('Mode simulation (par défaut) : on compte, on ne supprime rien', () => {
+  it('sans le réglage PURGE_MEDIAS_ACTIVE=1 : chiffres exacts, aucun fichier ni aucune référence touchés', async () => {
+    vi.stubEnv('PURGE_MEDIAS_ACTIVE', '');
+    const a = projet('ana', 'VALIDATED', ilYa(7)); empreinte('ana');
+    projet('bob', 'VALIDATED', ilYa(8));               // examen seulement (pas d'empreinte)
+    projet('cam', 'VALIDATED', ilYa(2)); empreinte('cam'); // trop récent
+    expect(await purgerMediasExpires(MAINTENANT)).toEqual({ mode: 'simulation', eleves: 2, projets: 2, empreintes: 1, fichiers: 4 + 4 + 4, echecs: 0 });
+    expect(fichiers.size).toBe(4 * 3 + 4 * 2);           // tout est encore là
+    expect(a.voiceDefenseUrl).not.toBeNull();
+    expect(base.empreintes).toHaveLength(2);
+  });
+  it.each(['', '0', 'oui', 'true'])('réglage « %s » : toujours simulation', async (v) => {
+    vi.stubEnv('PURGE_MEDIAS_ACTIVE', v);
+    projet('dan', 'VALIDATED', ilYa(9));
+    expect((await purgerMediasExpires(MAINTENANT)).mode).toBe('simulation');
+    expect(restants('dan')).toHaveLength(4);
+  });
+  it('la page admin calcule toujours en simulation (elle ne supprime jamais)', () => {
+    const page = readFileSync('app/admin/projets/page.tsx', 'utf8');
+    expect(page).toMatch(/purgerMediasExpires\(new Date\(\), true\)/);
+    expect(page).toMatch(/SIMULATION, rien n’est supprimé/);
+    expect(page).toMatch(/PURGE_MEDIAS_ACTIVE=1/);
   });
 });
 

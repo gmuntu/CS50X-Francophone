@@ -10,6 +10,7 @@ import VoiceCheck from './_components/voice-check';
 import ResetIdentity from './_components/reset-identity';
 import { faceList } from '@/lib/identity';
 import { lienMedia } from '@/lib/blob';
+import { purgerMediasExpires, suppressionActive } from '@/lib/purge-medias';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,6 +36,11 @@ export default async function AdminProjetsPage() {
     return u ? ([u.firstName, u.lastName].filter(Boolean).join(' ') || u.name || u.email) : '—';
   };
 
+  // Suppression automatique du visage et de la voix (6 mois après la validation) : toujours calculée ici en
+  // SIMULATION (aucune suppression depuis cette page), pour voir ce que la tâche quotidienne fait ou ferait.
+  const purge = await purgerMediasExpires(new Date(), true).catch(() => null);
+  const purgeActive = suppressionActive();
+
   return (
     <div className="min-h-screen bg-background">
       <Header />
@@ -42,6 +48,11 @@ export default async function AdminProjetsPage() {
         <div>
           <h1 className="text-2xl font-extrabold">Projets finaux à valider</h1>
           <p className="text-sm text-muted-foreground">Quiz mélangés · défense orale avec Socrate · empreinte vocale · comparaison des projets. Rien n'est sanctionné automatiquement : c'est vous qui décidez.</p>
+          <p className={`mt-2 rounded-xl border p-3 text-sm ${purgeActive ? 'border-border' : 'border-amber-300 bg-amber-50 dark:bg-amber-950/30'}`}>
+            <b>Suppression du visage et de la voix (6 mois après la validation) : {purgeActive ? 'ACTIVE' : 'SIMULATION, rien n’est supprimé'}.</b>{' '}
+            {purge ? <>Aujourd’hui, {purgeActive ? 'la tâche quotidienne supprime' : 'elle supprimerait'} les données de <b>{purge.eleves}</b> élève{purge.eleves > 1 ? 's' : ''} : <b>{purge.fichiers}</b> fichier{purge.fichiers > 1 ? 's' : ''} ({purge.projets} examen{purge.projets > 1 ? 's' : ''}, {purge.empreintes} empreinte{purge.empreintes > 1 ? 's' : ''}).</> : 'Calcul impossible pour le moment.'}
+            {!purgeActive && <> Pour l’activer : réglage <code>PURGE_MEDIAS_ACTIVE=1</code> dans Vercel.</>}
+          </p>
         </div>
         {projects.length === 0 && <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">Aucun projet déposé pour l'instant.</p>}
         {projects.map((p) => {
