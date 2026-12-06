@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-// Comparaison à l'oreille : empreinte vocale contre voix de la défense.
+// Comparaison à l'oreille : voix de l'empreinte (visage et voix) contre voix de la défense.
 export default function VoiceCheck({ id, refUrl, defenseUrl, match }: { id: string; refUrl?: string | null; defenseUrl?: string | null; match?: string | null }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
