@@ -47,11 +47,13 @@ export default async function AdminProjetsPage() {
       <main className="max-w-5xl mx-auto px-4 py-10 space-y-4">
         <div>
           <h1 className="text-2xl font-extrabold">Projets finaux à valider</h1>
-          <p className="text-sm text-muted-foreground">Quiz mélangés · défense orale avec Socrate · empreinte vocale · comparaison des projets. Rien n'est sanctionné automatiquement : c'est vous qui décidez.</p>
+          <p className="text-sm text-muted-foreground">Quiz mélangés · défense orale avec Socrate · empreinte (visage et voix) · comparaison des projets. Rien n'est sanctionné automatiquement : c'est vous qui décidez.</p>
           <p className={`mt-2 rounded-xl border p-3 text-sm ${purgeActive ? 'border-border' : 'border-amber-300 bg-amber-50 dark:bg-amber-950/30'}`}>
             <b>Suppression du visage et de la voix (6 mois après la validation) : {purgeActive ? 'ACTIVE' : 'SIMULATION, rien n’est supprimé'}.</b>{' '}
             {purge ? <>Aujourd’hui, {purgeActive ? 'la tâche quotidienne supprime' : 'elle supprimerait'} les données de <b>{purge.eleves}</b> élève{purge.eleves > 1 ? 's' : ''} : <b>{purge.fichiers}</b> fichier{purge.fichiers > 1 ? 's' : ''} ({purge.projets} examen{purge.projets > 1 ? 's' : ''}, {purge.empreintes} empreinte{purge.empreintes > 1 ? 's' : ''}).</> : 'Calcul impossible pour le moment.'}
-            {!purgeActive && <> Pour l’activer : réglage <code>PURGE_MEDIAS_ACTIVE=1</code> dans Vercel.</>}
+            {!purgeActive && (process.env.SAVOIRIA_LOCAL === '1'
+              ? <> Désactivée sur cet ordinateur par le réglage <code>PURGE_MEDIAS_ACTIVE=0</code> : retirez-le pour l’activer.</>
+              : <> Pour l’activer : réglage <code>PURGE_MEDIAS_ACTIVE=1</code> dans Vercel.</>)}
           </p>
         </div>
         {projects.length === 0 && <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">Aucun projet déposé pour l'instant.</p>}
