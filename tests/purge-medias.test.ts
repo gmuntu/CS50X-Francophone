@@ -126,6 +126,23 @@ describe('Mode simulation (par défaut) : on compte, on ne supprime rien', () =>
     expect((await purgerMediasExpires(MAINTENANT)).mode).toBe('simulation');
     expect(restants('dan')).toHaveLength(4);
   });
+  it('ordinateur d’école : vraie suppression PAR DÉFAUT ; PURGE_MEDIAS_ACTIVE=0 la désactive', async () => {
+    vi.stubEnv('SAVOIRIA_LOCAL', '1');
+    for (const [v, mode] of [['', 'suppression'], ['1', 'suppression'], ['oui', 'suppression'], ['0', 'simulation']] as const) {
+      base.projets = []; fichiers.clear();
+      vi.stubEnv('PURGE_MEDIAS_ACTIVE', v);
+      projet('eco', 'VALIDATED', ilYa(7));
+      expect((await purgerMediasExpires(MAINTENANT)).mode, `réglage « ${v} »`).toBe(mode);
+      expect(restants('eco'), `réglage « ${v} »`).toHaveLength(mode === 'suppression' ? 0 : 4);
+    }
+  });
+  it('site en ligne : inchangé (simulation sans PURGE_MEDIAS_ACTIVE=1)', async () => {
+    vi.stubEnv('SAVOIRIA_LOCAL', ''); vi.stubEnv('PURGE_MEDIAS_ACTIVE', '');
+    projet('web', 'VALIDATED', ilYa(7));
+    expect((await purgerMediasExpires(MAINTENANT)).mode).toBe('simulation');
+    vi.stubEnv('PURGE_MEDIAS_ACTIVE', '1');
+    expect((await purgerMediasExpires(MAINTENANT)).mode).toBe('suppression');
+  });
   it('la page admin calcule toujours en simulation (elle ne supprime jamais)', () => {
     const page = readFileSync('app/admin/projets/page.tsx', 'utf8');
     expect(page).toMatch(/purgerMediasExpires\(new Date\(\), true\)/);

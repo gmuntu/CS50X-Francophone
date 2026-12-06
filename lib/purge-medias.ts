@@ -4,8 +4,9 @@
 //   (elle sert à toutes ses formations : un projet en cours la garde).
 // La transcription écrite, la note et l'attestation restent (formateur, attestation).
 // Une référence n'est retirée de la base que si son fichier est bien supprimé : sinon, nouvel essai le lendemain.
-// MODE SIMULATION (par défaut) : la tâche compte seulement ce qu'elle supprimerait (journal + page admin des
-// projets). La vraie suppression ne démarre qu'avec le réglage PURGE_MEDIAS_ACTIVE=1 (Vercel ou .env de l'école).
+// Site en ligne : MODE SIMULATION par défaut (la tâche compte seulement ; journal + page admin des projets) ;
+// vraie suppression avec le réglage PURGE_MEDIAS_ACTIVE=1 dans Vercel (activé par le propriétaire, déc. 2026).
+// Ordinateur d'école (SAVOIRIA_LOCAL=1) : vraie suppression PAR DÉFAUT ; PURGE_MEDIAS_ACTIVE=0 dans son .env la désactive.
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { deleteBlob } from '@/lib/blob';
@@ -27,8 +28,9 @@ async function supprimerTous(urls: (string | null | undefined)[]): Promise<boole
 
 export type BilanPurge = { mode: 'simulation' | 'suppression'; eleves: number; projets: number; empreintes: number; fichiers: number; echecs: number };
 
-/** Vraie suppression seulement si le propriétaire l'a activée (réglage PURGE_MEDIAS_ACTIVE=1). */
-export const suppressionActive = () => process.env.PURGE_MEDIAS_ACTIVE === '1';
+/** Vraie suppression ? En ligne : seulement avec PURGE_MEDIAS_ACTIVE=1. École : oui, sauf PURGE_MEDIAS_ACTIVE=0. */
+export const suppressionActive = () =>
+  process.env.SAVOIRIA_LOCAL === '1' ? process.env.PURGE_MEDIAS_ACTIVE !== '0' : process.env.PURGE_MEDIAS_ACTIVE === '1';
 
 export async function purgerMediasExpires(maintenant = new Date(), simulation = !suppressionActive()): Promise<BilanPurge> {
   const limite = dateLimite(maintenant);
