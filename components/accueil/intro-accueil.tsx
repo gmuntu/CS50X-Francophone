@@ -1,7 +1,8 @@
 'use client';
 
-// Animation d'accueil au lancement (environ 6 s) : CGG+ Live (étoiles, « + » formé par 2 crochets), puis le logo
-// SavoirIA qui s'allume comme un circuit, puis « Bonjour [prénom], bienvenue sur SavoirIA. » à voix haute.
+// Animation d'accueil au lancement (environ 7 s) : le logo SavoirIA s'allume comme un circuit, se réduit ;
+// « Propulsé par la technologie » et CGG+ Live (étoiles, « + » formé par 2 crochets) ; puis SavoirIA revient au
+// centre avec un seul éclat et « Bonjour [prénom], bienvenue sur SavoirIA. » est dit à voix haute.
 // CSS et SVG seulement (rien à télécharger hors du site) ; voix du système (synthèse vocale locale, hors ligne).
 // Une fois par session ; « Passer » ou Échap ; « Réduire les animations » : logos fixes + salutation.
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -43,7 +44,7 @@ function parler(texte: string, fini: () => void) {
 export default function IntroAccueil() {
   const [actif, setActif] = useState(false);
   const [calme, setCalme] = useState(false);
-  const [etape, setEtape] = useState<'cgg' | 'savoiria'>('cgg');
+  const [etape, setEtape] = useState<'compo' | 'fin'>('compo');
   const [sortie, setSortie] = useState(false);
   const { data: session, status } = useSession();
   const statusRef = useRef(status);
@@ -73,9 +74,10 @@ export default function IntroAccueil() {
     setCalme(reduit);
     setActif(true);
     const plus = (ms: number, f: () => void) => { minuteurs.current.push(window.setTimeout(f, ms)); };
-    const tSalut = reduit ? 1.6 : T.salutation;
-    const tFin = reduit ? 4.5 : T.fin;
-    if (reduit) plus(1600, () => setEtape('savoiria'));
+    // Réduire les animations : SavoirIA, « Propulsé par la technologie » et CGG+ Live fixes, puis SavoirIA seul + salutation.
+    const tSalut = reduit ? 2.2 : T.salutation;
+    const tFin = reduit ? 5 : T.fin;
+    if (reduit) plus(2200, () => setEtape('fin'));
     let parole = false, minimum = false;
     const finir = () => { if (parole && minimum) fermer(); };
     plus(tFin * 1000, () => { minimum = true; finir(); });
@@ -101,11 +103,72 @@ export default function IntroAccueil() {
 
   return (
     <div className={`${s.voile} ${calme ? s.calme : ''} ${sortie ? s.sortie : ''}`} role="dialog" aria-modal="true" aria-label="Accueil de SavoirIA"
-      style={v({ '--cr': `${T.crochets}s`, '--ec': `${T.eclat}s`, '--fc': `${T.finCgg}s`, '--sv': `${T.savoiria}s`, '--ha': `${T.halo}s`, '--sa': `${T.salutation}s` })}>
+      style={v({ '--rd': `${T.reduit}s`, '--rv': `${T.retour}s`, '--tx': `${T.texte}s`, '--cg': `${T.cgg}s`, '--cr': `${T.crochets}s`,
+        '--ec': `${T.eclat}s`, '--fc': `${T.finCgg}s`, '--ha': `${T.halo}s`, '--ef': `${T.eclatFinal}s`, '--sa': `${T.salutation}s` })}>
       <button ref={passerRef} type="button" className={s.passer} onClick={fermer}>Passer</button>
 
-      {/* a) b) c) d) CGG+ Live */}
-      <div className={`${s.scene} ${s.cgg} ${calme && etape === 'savoiria' ? s.cache : ''}`} aria-hidden="true">
+      {/* a) b) SavoirIA s'allume ; c) il se réduit ; h) il revient au centre avec un seul éclat */}
+      <div className={`${s.scene} ${s.sav}`} aria-hidden="true">
+        <div className={`${s.savBloc} ${calme && etape === 'compo' ? s.petit : ''}`}>
+        <div className={s.halo} />
+        <svg viewBox="0 0 2048 2048" className={s.savLogo}>
+          <defs>
+            <linearGradient id="acc-bleu" gradientUnits="userSpaceOnUse" x1="0" y1="2048" x2="2048" y2="0">
+              <stop offset="0" stopColor="#2B2F7A" />
+              <stop offset=".55" stopColor="#3B55B5" />
+              <stop offset="1" stopColor="#6FB3DF" />
+            </linearGradient>
+            <radialGradient id="acc-page" gradientUnits="userSpaceOnUse" cx="1090" cy="1700" r="1100">
+              <stop offset="0" stopColor="#cfeaff" stopOpacity=".4" />
+              <stop offset="1" stopColor="#6FB3DF" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          {/* Lumière qui se répand dans les pages */}
+          <g className={s.pages} style={v({ '--d': `${T.livre + 0.2}s` })}>
+            {SAVOIRIA.pages.map((d, i) => <path key={i} d={d} fill="url(#acc-page)" />)}
+          </g>
+          {/* Éteint */}
+          <g fill="none" stroke="#27305e" strokeWidth="42" strokeLinecap="round" strokeLinejoin="round" opacity=".7">
+            {SAVOIRIA.pistes.map((p, i) => <path key={i} d={p.d} />)}
+            {SAVOIRIA.livre.map((d, i) => <path key={`l${i}`} d={d} />)}
+            {SAVOIRIA.ronds.map((r, i) => <circle key={`r${i}`} cx={r.x} cy={r.y} r={SAVOIRIA.rayon} strokeWidth="40" />)}
+          </g>
+          {/* Allumé : le courant parcourt chaque piste */}
+          <g fill="none" stroke="url(#acc-bleu)" strokeWidth="42" strokeLinecap="round" strokeLinejoin="round">
+            {SAVOIRIA.pistes.map((p, i) => (
+              <path key={i} d={p.d} pathLength={1} className={s.piste} style={v({ '--d': `${T.courant + p.debut}s`, '--t': `${p.duree}s` })} />
+            ))}
+            {SAVOIRIA.livre.map((d, i) => (
+              <path key={`l${i}`} d={d} pathLength={1} className={s.piste}
+                style={v({ '--d': `${T.livre + (i === 0 ? 0 : 0.15 + i * 0.04)}s`, '--t': i === 0 ? '0.25s' : '0.45s' })} />
+            ))}
+          </g>
+          {/* L'étincelle du courant (tête lumineuse) */}
+          <g fill="none" stroke="#d8f1ff" strokeWidth="26" strokeLinecap="round" className={s.etincelles}>
+            {SAVOIRIA.pistes.map((p, i) => (
+              <path key={i} d={p.d} pathLength={1} className={s.etincelle} style={v({ '--d': `${T.courant + p.debut}s`, '--t': `${p.duree}s` })} />
+            ))}
+          </g>
+          {/* Les ronds s'allument comme des LED */}
+          {SAVOIRIA.ronds.map((r, i) => {
+            const d = { '--d': `${T.courant + r.debut}s` };
+            return (
+              <g key={i}>
+                <circle cx={r.x} cy={r.y} r={SAVOIRIA.rayon} fill="none" stroke="url(#acc-bleu)" strokeWidth="40" className={s.led} style={v(d)} />
+                <circle cx={r.x} cy={r.y} r="27" fill="#bfe6ff" className={s.ledCoeur} style={v(d)} />
+                <circle cx={r.x} cy={r.y} r={SAVOIRIA.rayon} fill="none" stroke="#fff" strokeWidth="18" className={s.ledEclat} style={v(d)} />
+              </g>
+            );
+          })}
+        </svg>
+        <div className={s.eclatFinal} />
+        </div>
+      </div>
+
+
+      {/* c) d) e) f) g) « Propulsé par la technologie » puis CGG+ Live, sous SavoirIA réduit */}
+      <p className={`${s.propulse} ${calme && etape === 'fin' ? s.cache : ''}`} aria-hidden="true">Propulsé par la technologie</p>
+      <div className={`${s.scene} ${s.cgg} ${calme && etape === 'fin' ? s.cache : ''}`} aria-hidden="true">
         <div className={s.cggCadre}>
           {/* Logo d'origine sans les étoiles autour du guépard ni le « + » (redessinés ci-dessous). */}
           <img src="/brand/cgg-live-fond.svg" alt="" className={s.cggFond} decoding="async" />
@@ -143,63 +206,8 @@ export default function IntroAccueil() {
         </div>
       </div>
 
-      {/* e) f) SavoirIA */}
-      <div className={`${s.scene} ${s.sav} ${calme && etape === 'cgg' ? s.cache : ''}`} aria-hidden="true">
-        <div className={s.halo} />
-        <svg viewBox="0 0 2048 2048" className={s.savLogo}>
-          <defs>
-            <linearGradient id="acc-bleu" gradientUnits="userSpaceOnUse" x1="0" y1="2048" x2="2048" y2="0">
-              <stop offset="0" stopColor="#2B2F7A" />
-              <stop offset=".55" stopColor="#3B55B5" />
-              <stop offset="1" stopColor="#6FB3DF" />
-            </linearGradient>
-            <radialGradient id="acc-page" gradientUnits="userSpaceOnUse" cx="1090" cy="1700" r="1100">
-              <stop offset="0" stopColor="#cfeaff" stopOpacity=".4" />
-              <stop offset="1" stopColor="#6FB3DF" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          {/* Lumière qui se répand dans les pages */}
-          <g className={s.pages} style={v({ '--d': `${T.livre + 0.2}s` })}>
-            {SAVOIRIA.pages.map((d, i) => <path key={i} d={d} fill="url(#acc-page)" />)}
-          </g>
-          {/* Éteint */}
-          <g fill="none" stroke="#27305e" strokeWidth="42" strokeLinecap="round" strokeLinejoin="round" opacity=".7">
-            {SAVOIRIA.pistes.map((p, i) => <path key={i} d={p.d} />)}
-            {SAVOIRIA.livre.map((d, i) => <path key={`l${i}`} d={d} />)}
-            {SAVOIRIA.ronds.map((r, i) => <circle key={`r${i}`} cx={r.x} cy={r.y} r={SAVOIRIA.rayon} strokeWidth="40" />)}
-          </g>
-          {/* Allumé : le courant parcourt chaque piste */}
-          <g fill="none" stroke="url(#acc-bleu)" strokeWidth="42" strokeLinecap="round" strokeLinejoin="round">
-            {SAVOIRIA.pistes.map((p, i) => (
-              <path key={i} d={p.d} pathLength={1} className={s.piste} style={v({ '--d': `${T.courant + p.debut}s`, '--t': `${p.duree}s` })} />
-            ))}
-            {SAVOIRIA.livre.map((d, i) => (
-              <path key={`l${i}`} d={d} pathLength={1} className={s.piste}
-                style={v({ '--d': `${T.livre + (i === 0 ? 0 : 0.18 + i * 0.05)}s`, '--t': i === 0 ? '0.25s' : '0.6s' })} />
-            ))}
-          </g>
-          {/* L'étincelle du courant (tête lumineuse) */}
-          <g fill="none" stroke="#d8f1ff" strokeWidth="26" strokeLinecap="round" className={s.etincelles}>
-            {SAVOIRIA.pistes.map((p, i) => (
-              <path key={i} d={p.d} pathLength={1} className={s.etincelle} style={v({ '--d': `${T.courant + p.debut}s`, '--t': `${p.duree}s` })} />
-            ))}
-          </g>
-          {/* Les ronds s'allument comme des LED */}
-          {SAVOIRIA.ronds.map((r, i) => {
-            const d = { '--d': `${T.courant + r.debut}s` };
-            return (
-              <g key={i}>
-                <circle cx={r.x} cy={r.y} r={SAVOIRIA.rayon} fill="none" stroke="url(#acc-bleu)" strokeWidth="40" className={s.led} style={v(d)} />
-                <circle cx={r.x} cy={r.y} r="27" fill="#bfe6ff" className={s.ledCoeur} style={v(d)} />
-                <circle cx={r.x} cy={r.y} r={SAVOIRIA.rayon} fill="none" stroke="#fff" strokeWidth="18" className={s.ledEclat} style={v(d)} />
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-
       {/* g) Salutation (dite à voix haute en même temps) */}
-      <p className={`${s.salut} ${calme && etape === 'cgg' ? s.cache : ''}`} aria-live="polite">{texte}</p>
+      <p className={`${s.salut} ${calme && etape === 'compo' ? s.cache : ''}`} aria-live="polite">{texte}</p>
     </div>
   );
 }

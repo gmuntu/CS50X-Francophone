@@ -33,9 +33,21 @@
 .scene { position: absolute; inset: 0; display: grid; place-items: center; }
 .cache { visibility: hidden; }
 
-/* ---- CGG+ Live ---- */
-.cgg { animation: apparait 0.6s ease-out both, disparait 0.4s ease-in var(--fc) forwards; }
-.cggCadre { position: relative; width: min(82vw, calc(72vh * 2288 / 1856)); aspect-ratio: 2288 / 1856; }
+/* ---- « Propulsé par la technologie » + CGG+ Live (sous SavoirIA réduit) ---- */
+.propulse {
+  position: absolute;
+  top: 31vh;
+  left: 0;
+  right: 0;
+  margin: 0;
+  text-align: center;
+  font-size: clamp(0.95rem, 2.4vmin, 1.35rem);
+  letter-spacing: 0.12em;
+  color: #b9c8de;
+  animation: apparait 0.5s ease-out var(--tx) both, disparait 0.4s ease-in var(--fc) forwards;
+}
+.cgg { place-items: start center; padding-top: 37vh; animation: apparait 0.5s ease-out var(--cg) both, disparait 0.4s ease-in var(--fc) forwards; }
+.cggCadre { position: relative; width: min(80vw, calc(54vh * 2288 / 1856)); aspect-ratio: 2288 / 1856; }
 .cggFond, .cggDessus { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 .etoile {
@@ -62,19 +74,32 @@
 .eclat { transform-box: fill-box; transform-origin: center; opacity: 0; animation: eclat 0.6s ease-out var(--ec) both; }
 @keyframes eclat { 0% { opacity: 0; transform: scale(0.2); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.6); } }
 
-/* ---- SavoirIA ---- */
-.sav { animation: apparait 0.3s ease-out var(--sv) both; }
-.savLogo { position: relative; width: min(64vmin, 560px); height: auto; margin-bottom: 4.5rem; }
-.halo {
-  position: absolute;
-  width: min(90vmin, 780px);
-  aspect-ratio: 1;
+/* ---- SavoirIA : s'allume, se réduit en haut, puis revient au centre ---- */
+.sav { animation: apparait 0.3s ease-out both; }
+/* 2 animations « forwards » (sans remplissage avant) : « revient », plus loin dans la liste, l'emporte quand elle commence. */
+.savBloc {
+  position: relative;
+  width: min(64vmin, 560px);
   margin-bottom: 4.5rem;
-  border-radius: 50%;
+  animation: reduit 0.5s ease-in-out var(--rd) forwards, revient 0.5s ease-in-out var(--rv) forwards;
+}
+.petit { transform: translateY(calc(-33vh + 2.25rem)) scale(0.38); }
+@keyframes reduit { from { transform: none; } to { transform: translateY(calc(-33vh + 2.25rem)) scale(0.38); } }
+@keyframes revient { from { transform: translateY(calc(-33vh + 2.25rem)) scale(0.38); } to { transform: none; } }
+.savLogo { position: relative; display: block; width: 100%; height: auto; }
+.halo, .eclatFinal { position: absolute; inset: -20%; border-radius: 50%; pointer-events: none; }
+.halo {
   background: radial-gradient(circle, rgb(111 179 223 / 0.35) 0%, rgb(59 85 181 / 0.18) 40%, transparent 70%);
   animation: halo 1.2s ease-out var(--ha) both;
 }
 @keyframes halo { from { opacity: 0; transform: scale(0.7); } to { opacity: 1; transform: none; } }
+/* Le seul éclat au retour (pas de 2e parcours du circuit) */
+.eclatFinal {
+  background: radial-gradient(circle, rgb(235 247 255 / 0.85) 0%, rgb(111 179 223 / 0.35) 30%, transparent 62%);
+  opacity: 0;
+  animation: eclatFinal 0.8s ease-out var(--ef) both;
+}
+@keyframes eclatFinal { 0% { opacity: 0; transform: scale(0.6); } 25% { opacity: 1; } 100% { opacity: 0; transform: scale(1.25); } }
 
 .piste { stroke-dasharray: 1 1; animation: courant var(--t) linear var(--d) both; }
 @keyframes courant { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }

@@ -79,10 +79,25 @@ describe('Dessins et séquence', () => {
     expect(premier('s')).toBeLessThan(premier('droite'));
     for (const p of SAVOIRIA.pistes) expect(p.debut + p.duree).toBeLessThanOrEqual(T.livre - T.courant);
   });
-  it('environ 6 s : salutation vers 5,5 s, fin au plus tard à 10 s', () => {
-    expect(T.salutation).toBeGreaterThan(5);
-    expect(T.fin).toBeLessThanOrEqual(7);
-    expect(T.finMax).toBeLessThanOrEqual(10);
+  it('ordre : SavoirIA s’allume, se réduit, « Propulsé par la technologie », CGG+ Live, puis retour et salutation', () => {
+    const ordre = [T.courant, T.livre, T.reduit, T.texte, T.cgg, T.etoiles, T.crochets, T.eclat, T.finCgg, T.retour, T.eclatFinal];
+    expect([...ordre].sort((a, b) => a - b)).toEqual(ordre);
+    // les étoiles sont toutes allumées avant que les crochets arrivent
+    expect(T.etoiles + 24 * T.pasEtoile).toBeLessThanOrEqual(T.crochets);
+    // les pages sont allumées avant que SavoirIA se réduise
+    expect(T.livre + 0.15 + 6 * 0.04 + 0.45).toBeLessThanOrEqual(T.reduit);
+  });
+  it('environ 7 s ; salutation pendant le retour ; fin au plus tard à 10,5 s', () => {
+    expect(T.fin).toBeGreaterThanOrEqual(6.5);
+    expect(T.fin).toBeLessThanOrEqual(7.5);
+    expect(T.salutation).toBeGreaterThan(T.finCgg);
+    expect(T.finMax).toBeLessThanOrEqual(10.5);
+  });
+  it('un seul parcours du circuit : au retour, seulement un éclat', () => {
+    const tsx = readFileSync('components/accueil/intro-accueil.tsx', 'utf8');
+    expect(tsx.match(/className=\{s\.piste\}/g)).toHaveLength(2); // pistes + livre, une seule fois chacun
+    expect(tsx).toMatch(/className=\{s\.eclatFinal\}/);
+    expect(tsx).toMatch(/>Propulsé par la technologie</);
   });
 });
 

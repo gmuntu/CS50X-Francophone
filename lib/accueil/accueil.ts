@@ -21,12 +21,14 @@ export function salutation(nom?: string | null): { ecrit: string; dit: string } 
     : { ecrit: 'Bienvenue sur SavoirIA.', dit: 'Bienvenue sur Savoir I A.' };
 }
 
-/** Moments de la séquence (secondes depuis le début). */
+/** Moments de la séquence (secondes depuis le début), environ 7 s :
+ *  SavoirIA s'allume → il se réduit → « Propulsé par la technologie » → CGG+ Live (étoiles, « + ») → CGG+ Live
+ *  s'efface → SavoirIA revient au centre, déjà allumé, avec un seul éclat → salutation. */
 export const T = {
-  etoiles: 0.45, pasEtoile: 0.045,
-  crochets: 1.55, eclat: 2.1,
-  finCgg: 2.65,
-  savoiria: 3.0, courant: 3.25,
-  livre: 4.95, halo: 5.4,
-  salutation: 5.45, fin: 6.6, finMax: 10,
+  courant: 0.3, livre: 1.95, halo: 2.35,
+  reduit: 2.85, texte: 3.2, cgg: 3.5,
+  etoiles: 3.75, pasEtoile: 0.04,
+  crochets: 4.8, eclat: 5.35,
+  finCgg: 5.85, retour: 6.05, eclatFinal: 6.45,
+  salutation: 6.3, fin: 7.2, finMax: 10.5,
 };
