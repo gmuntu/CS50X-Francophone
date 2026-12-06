@@ -72,3 +72,14 @@ describe('Essai 7 : lignes de la transcription réelle', () => {
       expect(reconnaitreExamen(r), r).toBeNull();
   });
 });
+
+describe('Essai 8 : « J’ai dit terminer la défense »', () => {
+  it('« J’ai dit terminer la défense. » et « Je dis terminer la défense » : commande « terminer »', () => {
+    for (const t of ['J’ai dit terminer la défense.', 'J\'ai dit de terminer la défense', 'Je dis terminer la défense'])
+      expect(reconnaitreExamen(t), t).toBe('terminer');
+  });
+  it('les vraies réponses restent des réponses', () => {
+    for (const r of ['J’ai dit que mon projet était utile.', 'aussi si je devais faire ce projet. Je commence à être émotionnel.', 'être volé', 'réformer s’il vous plaît'])
+      expect(reconnaitreExamen(r), r).toBeNull();
+  });
+});

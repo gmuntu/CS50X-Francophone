@@ -11,7 +11,7 @@ export const MOTS_MAX = 8;
 const POLI = 's il te plait|s il vous plait|stp|svp|merci( beaucoup)?|pardon|excusez moi|excuse moi';
 // Petits mots de début mal transcrits (« Ja. Ouvre la semaine 2 », « Euh, combien de temps »).
 // (« Hey, terminer la défense », « Amen. Terminer… », « Aí. Terminei a defesa », « Je dirais à terminer la défense »)
-const HESITATIONS = 'ja|ah|eh|euh|heu|hum|hmm|bah|ben|oh|allo|alo|hein|donc|et|hey|he|amen|ai|je dirais a|je dirais|je dis';
+const HESITATIONS = 'ja|ah|eh|euh|heu|hum|hmm|bah|ben|oh|allo|alo|hein|donc|et|hey|he|amen|ai|je dirais a|je dirais|je dis|j ai dit de|j ai dit';
 const PREFIXE = new RegExp(`^((ok|bon|alors|dis|dites|socrate|monsieur|${HESITATIONS}|${POLI}) )*(est ce que )?((tu peux|peux tu|pourrais tu|tu pourrais|vous pouvez|pouvez vous|pourriez vous|vous pourriez) )?`);
 // « …, quoi », « …, hein » en fin de commande (« termine la défense, quoi ») : retirés aussi.
 const FIN = new RegExp(` (${POLI}|socrate|monsieur|quoi|hein|donc|alors|quand meme)$`);
