@@ -185,7 +185,7 @@ export default function OralDefense({ course, systemPrompt, onDone }: { course: 
       )}
       {(error || msg) && <p className="text-sm text-red-600">{error || msg}</p>}
       {sending && <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Envoi de la défense…</p>}
-      <p className="text-[11px] text-muted-foreground">🔒 Votre visage et votre voix sont comparés à votre empreinte SavoirIA. Elle n'est jamais partagée et elle est supprimée 6 mois après la validation.</p>
+      <p className="text-[11px] text-muted-foreground">🔒 Votre visage et votre voix sont comparés à votre empreinte SavoirIA. Elle n'est jamais partagée. Votre empreinte, vos photos et votre voix d'examen sont supprimées 6 mois après la validation de votre projet final.</p>
     </div>
   );
 }

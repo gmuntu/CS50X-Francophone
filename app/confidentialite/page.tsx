@@ -18,7 +18,7 @@ export default function ConfidentialitePage() {
         <tr><td>Numéro de téléphone (facultatif)</td><td>Utiliser Socrate par WhatsApp ou SMS</td></tr>
         <tr><td>Progression, résultats de quiz, exercices et projets</td><td>Suivre votre formation, ouvrir les semaines suivantes, délivrer l'attestation</td></tr>
         <tr><td>Vos questions à Socrate (texte et voix)</td><td>Vous répondre. Les enregistrements de voix servent seulement à la réponse et ne sont pas conservés par SavoirIA.</td></tr>
-        <tr><td>Empreinte SavoirIA (3 photos du visage et 15 s de voix), photos et voix prises pendant l'examen oral (avec votre accord)</td><td>Vérifier que c'est bien vous qui passez les examens : en cas de doute, un formateur compare avec votre empreinte (aucune reconnaissance faciale automatique). Stockées chez Vercel, supprimées 6 mois après la fin de la formation.</td></tr>
+        <tr><td>Empreinte SavoirIA (3 photos du visage et 15 s de voix), photos et voix prises pendant l'examen oral (avec votre accord)</td><td>Vérifier que c'est bien vous qui passez les examens : en cas de doute, un formateur compare avec votre empreinte (aucune reconnaissance faciale automatique). Stockées en privé chez Vercel (site en ligne) ou sur l'ordinateur de l'école (ordinateur SavoirIA), visibles seulement par vous et l'équipe pédagogique. Supprimées automatiquement 6 mois après la validation de votre projet final, ou avec votre compte. La transcription écrite et la note de l'examen sont gardées pour l'attestation.</td></tr>
         <tr><td>Demandes « Me prévenir »</td><td>Vous avertir de l'ouverture d'une formation</td></tr>
       </tbody></table>
 

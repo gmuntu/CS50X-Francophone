@@ -82,20 +82,23 @@ export async function lireBlobPrive(url: string): Promise<Response | null> {
   return r.ok ? r : null;
 }
 
-// Suppression (au mieux) d'un fichier Vercel Blob, privé ou public.
-export async function deleteBlob(url: string) {
+// Suppression d'un fichier (Vercel Blob privé ou public, ou fichier de l'ordinateur d'école).
+// Renvoie true si le fichier n'existe plus (supprimé, ou déjà absent), false si la suppression a échoué.
+export async function deleteBlob(url: string): Promise<boolean> {
+  if (!url) return true;
   if (estLocal(url)) {
     const chemin = cheminLocal(url);
-    if (chemin) await import('node:fs/promises').then((fs) => fs.unlink(chemin)).catch(() => {});
-    return;
+    if (!chemin) return false;
+    return import('node:fs/promises').then((fs) => fs.unlink(chemin)).then(() => true, (e: any) => e?.code === 'ENOENT');
   }
   const token = estPrive(url) ? jetonPrive() : jetonPublic();
-  if (!token || !url) return;
-  await fetch('https://blob.vercel-storage.com/delete', {
+  if (!token) return false;
+  const r = await fetch('https://blob.vercel-storage.com/delete', {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'x-api-version': '11', 'content-type': 'application/json' },
     body: JSON.stringify({ urls: [url] }),
-  }).catch(() => {});
+  }).catch(() => null);
+  return !!r?.ok;
 }
 
 /** Adresse à mettre dans <img>/<audio> : les fichiers privés passent par /api/media. */

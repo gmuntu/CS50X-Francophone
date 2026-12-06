@@ -71,3 +71,13 @@ describe('Médias sur l’ordinateur d’école', () => {
     await expect(uploadBlob('identite/eleve1-face0.jpg', octets('x'), 'image/jpeg')).rejects.toThrow(/Stockage non configuré/);
   });
 });
+
+describe('Suppression d’un fichier de l’ordinateur d’école', () => {
+  beforeEach(() => { vi.stubEnv('SAVOIRIA_LOCAL', '1'); vi.stubEnv('SAVOIRIA_MEDIAS_DIR', MEDIAS); });
+  it('true si supprimé ou déjà absent, false si l’adresse est piégée', async () => {
+    const url = await uploadBlob('identite/eleve9-face0.jpg', octets('x'), 'image/jpeg');
+    expect(await deleteBlob(url)).toBe(true);
+    expect(await deleteBlob(url)).toBe(true); // déjà absent
+    expect(await deleteBlob('local://medias/../../etc/passwd')).toBe(false);
+  });
+});

@@ -81,7 +81,7 @@ export default function IdentityEnroll({ name, onDone }: { name?: string; onDone
       </div>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-        <span>J'accepte que mon visage et ma voix servent à vérifier que c'est bien moi aux examens. Ils sont supprimés 6 mois après la fin de la formation.</span>
+        <span>J'accepte que mon visage et ma voix servent à vérifier que c'est bien moi aux examens. Ils sont supprimés 6 mois après la validation de mon projet final.</span>
       </label>
 
       <div className={consent ? '' : 'opacity-40 pointer-events-none'}>

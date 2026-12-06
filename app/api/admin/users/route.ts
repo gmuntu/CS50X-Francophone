@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 
+import { supprimerDonneesSensibles } from '@/lib/purge-medias';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
@@ -481,6 +482,12 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
+    // Visage et voix (empreinte, examen) et projets finaux : supprimés avec le compte. Si un fichier ne peut
+    // pas être supprimé, le compte est gardé (pour réessayer) : jamais de fichier de visage ou de voix orphelin.
+    if (!(await supprimerDonneesSensibles(userId))) {
+      return NextResponse.json({ error: "Les photos ou la voix de l'élève n'ont pas pu être supprimées. Réessayez dans quelques minutes." }, { status: 502 });
+    }
+
     // Nettoyage en cascade dans une transaction Prisma
     await prisma.$transaction([
       prisma.account.deleteMany({ where: { userId } }),
@@ -490,6 +497,7 @@ export async function DELETE(request: NextRequest) {
       prisma.quizAttempt.deleteMany({ where: { userId } }),
       prisma.submission.deleteMany({ where: { userId } }),
       prisma.progress.deleteMany({ where: { userId } }),
+      prisma.courseProgress.deleteMany({ where: { userId } }),
       prisma.user.delete({ where: { id: userId } }),
     ]);
 

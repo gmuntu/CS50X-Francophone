@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cronAutorise, roleActuel } from '@/lib/securite';
 import { runWaReminders } from '@/lib/messaging/wa-reminder';
 import { menageDossiersExpires } from '@/lib/inscription-confirmation';
+import { purgerMediasExpires } from '@/lib/purge-medias';
 
 // Tâche quotidienne (vercel.json) : rappel « join » WhatsApp avant l'expiration du bac à sable.
 export async function GET(request: NextRequest) {
@@ -13,6 +14,9 @@ export async function GET(request: NextRequest) {
   }
   // Ménage quotidien : inscriptions jamais confirmées dont le lien a expiré (même si personne ne s'inscrit ce jour-là).
   await menageDossiersExpires();
+  // Visage et voix (empreinte, examen) : supprimés 6 mois après la validation du projet final.
+  const purge = await purgerMediasExpires().catch((e) => { console.error('[purge médias]', e); return null; });
+  console.log('[purge médias]', JSON.stringify(purge));
   const result = await runWaReminders();
   console.log('[cron rappel-whatsapp]', JSON.stringify(result));
   return NextResponse.json(result);
