@@ -42,3 +42,15 @@ describe('Essai 4 : lignes de la transcription réelle', () => {
     expect(c).toMatch(/ouvrir une page, une semaine[^\n]*ne le fais pas/);
   });
 });
+
+describe('Essai 6 : lignes de la transcription réelle', () => {
+  it('« terminer la défensive » et « termine la défense, quoi » : commande « terminer »', () => {
+    for (const t of ['terminer la défensive', 'Terminer la défensive.', 'Termine la défense, quoi.', 'Terminez la défense, hein', 'terminer la défensif'])
+      expect(reconnaitreExamen(t), t).toBe('terminer');
+  });
+  it('les vraies réponses de l’essai restent des réponses', () => {
+    for (const r of ['Ferme la méthode comme maintenant termine la défense, quoi.', 'les réseaux sociaux', 'Merci.',
+      'Qu’est-ce que je ferai différemment ? Ben, qu’est-ce que je ferai différemment ?', 'Une stratégie défensive'])
+      expect(reconnaitreExamen(r), r).toBeNull();
+  });
+});
