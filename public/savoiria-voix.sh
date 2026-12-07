@@ -565,7 +565,8 @@ for D in /etc/chromium-browser/policies/managed /etc/chromium/policies/managed; 
   cat > "$D/savoiria.json" <<'EOF'
 {
   "LocalNetworkAccessAllowedForUrls": ["https://www.savoiria.online", "https://savoiria.online"],
-  "AudioCaptureAllowedUrls": ["https://www.savoiria.online", "https://savoiria.online", "http://127.0.0.1:8765"]
+  "AudioCaptureAllowedUrls": ["https://www.savoiria.online", "https://savoiria.online", "http://127.0.0.1:8765"],
+  "AutoplayAllowlist": ["https://www.savoiria.online", "https://savoiria.online"]
 }
 EOF
 done

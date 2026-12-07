@@ -182,6 +182,12 @@ systemctl restart savoiria-voix 2>/dev/null || true
 # Actions du responsable informatique (commandes vocales) : programme root, règle sudoers, clé publique.
 [ -f "$CLE/installer-actions.sh" ] && bash "$CLE/installer-actions.sh" "$CLE" || true
 
+# Chromium : micro et son autorisés pour SavoirIA sur cet ordinateur (voix de l'accueil dès le lancement)
+for D in /etc/chromium-browser/policies/managed /etc/chromium/policies/managed; do
+  mkdir -p "$D"
+  echo '{ "AudioCaptureAllowedUrls": ["http://localhost:3000", "http://127.0.0.1:3000"], "AutoplayAllowlist": ["http://localhost:3000", "http://127.0.0.1:3000"] }' > "$D/savoiria-local.json"
+done
+
 etape "7/7  Démarrage et vérifications"
 # Cette version n'a pas encore d'étiquette « poste-v* » : sans cela, la mise à jour automatique
 # la remplacerait par l'ancienne version dès qu'Internet revient. Elle est donc mise en pause.

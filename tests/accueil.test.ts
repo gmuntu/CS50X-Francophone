@@ -87,9 +87,9 @@ describe('Dessins et séquence', () => {
     // les pages sont allumées avant que SavoirIA se réduise
     expect(T.livre + 0.15 + 6 * 0.04 + 0.45).toBeLessThanOrEqual(T.reduit);
   });
-  it('environ 7 s ; salutation pendant le retour ; fin au plus tard à 10,5 s', () => {
-    expect(T.fin).toBeGreaterThanOrEqual(6.5);
-    expect(T.fin).toBeLessThanOrEqual(7.5);
+  it('environ 7 s d’animation ; la phrase reste affichée au moins 2 s ; fin au plus tard à 10,5 s', () => {
+    expect(T.retour + 0.5).toBeLessThanOrEqual(7);
+    expect(T.fin - T.salutation).toBeGreaterThanOrEqual(2);
     expect(T.salutation).toBeGreaterThan(T.finCgg);
     expect(T.finMax).toBeLessThanOrEqual(10.5);
   });
@@ -125,5 +125,28 @@ describe('Règles', () => {
     expect(readFileSync('components/providers.tsx', 'utf8')).toMatch(/<IntroAccueil \/>/);
     // voile de secours : s'efface tout seul si le site ne démarre pas
     expect(readFileSync('app/globals.css', 'utf8')).toMatch(/html\.accueil::after[\s\S]*accueil-secours 0s linear 12s/);
+  });
+});
+
+describe('Salutation visible et audible', () => {
+  const tsx = readFileSync('components/accueil/intro-accueil.tsx', 'utf8');
+  const css = readFileSync('components/accueil/intro-accueil.module.css', 'utf8');
+  it('la phrase est écrite sous le logo (élèves sans son ou malentendants)', () => {
+    expect(tsx).toMatch(/className=\{s\.salutTexte\} aria-live="polite">\{texte\}</);
+    expect(css).toMatch(/\.salut \{[^}]*top: calc\(50% - 2\.25rem \+ min\(32vmin, 280px\) \+ 1rem\)/);
+  });
+  it('voix bloquée par Chrome (« not-allowed », pas encore de clic) : elle part au premier clic ou à la première touche', () => {
+    expect(tsx).toMatch(/e\.error === 'not-allowed' \? bloque\(\)/);
+    expect(tsx).toMatch(/addEventListener\('pointerup', premierGeste, true\)/);
+    expect(tsx).toMatch(/addEventListener\('keydown', premierGeste, true\)/);
+    expect(tsx).toMatch(/Touchez l’écran ou appuyez sur une touche pour entendre l’accueil/);
+    // « Passer » et Échap ne déclenchent pas la voix
+    expect(tsx).toMatch(/e\.key === 'Escape'\) return;/);
+    expect(tsx).toMatch(/closest\?\.\('\[data-passer\]'\)/);
+  });
+  it('ordinateurs d’école : son autorisé dès le lancement (politique Chromium AutoplayAllowlist)', () => {
+    for (const f of ['public/savoiria-local.sh', 'scripts/poste-admin/installer-hors-ligne.sh'])
+      expect(readFileSync(f, 'utf8'), f).toMatch(/"AutoplayAllowlist": \["(\$LOCAL_URL|http:\/\/localhost:3000)"/);
+    expect(readFileSync('public/savoiria-voix.sh', 'utf8')).toMatch(/"AutoplayAllowlist": \["https:\/\/www\.savoiria\.online"/);
   });
 });

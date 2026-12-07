@@ -30,5 +30,6 @@ export const T = {
   etoiles: 3.75, pasEtoile: 0.04,
   crochets: 4.8, eclat: 5.35,
   finCgg: 5.85, retour: 6.05, eclatFinal: 6.45,
-  salutation: 6.3, fin: 7.2, finMax: 10.5,
+  // la phrase reste affichée au moins 2 s ; voix bloquée sans geste : on l'attend 2,5 s au plus avant de fermer
+  salutation: 6.3, fin: 8.3, attenteGeste: 2.5, finMax: 10.5,
 };
