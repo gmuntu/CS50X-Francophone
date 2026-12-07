@@ -5,9 +5,13 @@
 // centre avec un seul éclat et « Bonjour [prénom], bienvenue sur SavoirIA. » est dit à voix haute.
 // CSS et SVG seulement (rien à télécharger hors du site) ; voix du système (synthèse vocale locale, hors ligne).
 // Une fois par session ; « Passer » ou Échap ; « Réduire les animations » : logos fixes + salutation.
+// À la fin, l'image reste affichée jusqu'à un toucher, un clic ou une touche (« Touchez l'écran pour commencer »).
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useSession } from 'next-auth/react';
-import { CLASSE_ACCUEIL, CLE_SESSION, salutation, T } from '@/lib/accueil/accueil';
+import {
+  ACCUEIL_DEPART, CLASSE_ACCUEIL, CLE_SESSION, TEXTE_INDICE, indiceAccueil, salutation, suiteAccueil, T,
+  type EtatAccueil, type EvenementAccueil,
+} from '@/lib/accueil/accueil';
 import { ETOILES_CGG } from '@/lib/accueil/cgg-etoiles';
 import { SAVOIRIA } from '@/lib/accueil/savoiria-traces';
 import s from './intro-accueil.module.css';
@@ -19,7 +23,7 @@ const v = (vars: Record<string, string | number>) => vars as CSSProperties;
 
 /** Dit le texte avec la voix du système. `bloque` : Chrome refuse de parler avant un premier clic ou une touche
  *  (« not-allowed », règle de lecture automatique) — sauf sur les ordinateurs d'école où le son est autorisé. */
-function parler(texte: string, fini: () => void, bloque: () => void = fini) {
+function parler(texte: string, fini: () => void, bloque: () => void = fini, debut: () => void = () => {}) {
   const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
   if (!synth) return fini();
   const lancer = () => {
@@ -29,6 +33,7 @@ function parler(texte: string, fini: () => void, bloque: () => void = fini) {
     u.rate = 0.95;
     // Voix installée sur l'ordinateur d'abord : elle marche sans Internet.
     u.voice = voix.find((x) => x.localService && x.lang === 'fr-FR') ?? voix.find((x) => x.localService) ?? voix[0] ?? null;
+    u.onstart = debut;
     u.onend = fini;
     u.onerror = (e) => (e.error === 'not-allowed' ? bloque() : fini());
     synth.cancel();
@@ -48,7 +53,7 @@ export default function IntroAccueil() {
   const [calme, setCalme] = useState(false);
   const [etape, setEtape] = useState<'compo' | 'fin'>('compo');
   const [sortie, setSortie] = useState(false);
-  const [attenteClic, setAttenteClic] = useState(false);
+  const [indice, setIndice] = useState(false);
   const { data: session, status } = useSession();
   const statusRef = useRef(status);
   statusRef.current = status;
@@ -81,46 +86,51 @@ export default function IntroAccueil() {
     const tSalut = reduit ? 2.2 : T.salutation;
     const tFin = reduit ? 5 : T.fin;
     if (reduit) plus(2200, () => setEtape('fin'));
-    let parole = false, minimum = false;
-    const finir = () => { if (parole && minimum) fermer(); };
-    plus(tFin * 1000, () => { minimum = true; finir(); });
-    plus(T.finMax * 1000, fermer);
-    // Voix bloquée par Chrome (aucun clic depuis le lancement) : elle part au premier clic, toucher ou touche du
-    // clavier — pendant l'accueil (un petit message l'indique) ou dans les 20 s qui suivent sa fermeture.
-    let ecoute = false;
-    const premierGeste = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key === 'Escape') return;
-      if ((e.target as Element | null)?.closest?.('[data-passer]')) return;
-      arreterEcoute();
-      setAttenteClic(false);
-      parler(salutation(statusRef.current === 'authenticated' ? nomRef.current : null).dit, () => { parole = true; finir(); });
+
+    // Fin de l'accueil : voir suiteAccueil (la phrase n'est jamais coupée ; on entre après un geste de l'élève).
+    let etat: EtatAccueil = ACCUEIL_DEPART;
+    let filet: number | undefined;
+    const texteDit = () => salutation(statusRef.current === 'authenticated' ? nomRef.current : null).dit;
+    const dire = (bloque?: () => void) => parler(texteDit(), () => envoyer('finParole'), bloque, () => envoyer('debutParole'));
+    const envoyer = (ev: EvenementAccueil) => {
+      const r = suiteAccueil(etat, ev);
+      etat = r.etat;
+      setIndice(indiceAccueil(etat));
+      if (ev === 'debutParole' || r.parler) {
+        // filet : si la voix du système ne signale jamais sa fin
+        window.clearTimeout(filet);
+        filet = window.setTimeout(() => envoyer('finParole'), T.paroleMax * 1000);
+        minuteurs.current.push(filet);
+      }
+      if (r.parler) dire();
+      if (r.fermer) fermer();
     };
-    const arreterEcoute = () => {
-      if (!ecoute) return;
-      ecoute = false;
-      window.removeEventListener('pointerup', premierGeste, true);
-      window.removeEventListener('keydown', premierGeste, true);
+    plus(tFin * 1000, () => envoyer('minimum'));
+    // Toucher, clic ou touche du clavier (sauf Échap et « Passer », qui ferment tout de suite).
+    const geste = (e: Event) => {
+      const surPasser = !!(e.target as Element | null)?.closest?.('[data-passer]');
+      if (e instanceof KeyboardEvent) {
+        if (e.key === 'Escape' || e.repeat) return;
+        // « Passer » a le focus : seules Entrée et Espace l'activent ; toute autre touche est un geste.
+        if (surPasser && (e.key === 'Enter' || e.key === ' ')) return;
+      } else if (surPasser) return;
+      envoyer('geste');
     };
-    const bloque = () => {
-      ecoute = true;
-      setAttenteClic(true);
-      window.addEventListener('pointerup', premierGeste, true);
-      window.addEventListener('keydown', premierGeste, true);
-      // sans geste, l'accueil se ferme quand même (la phrase est restée affichée) ; l'écoute dure encore 20 s
-      plus(T.attenteGeste * 1000, () => { parole = true; finir(); });
-      window.setTimeout(arreterEcoute, (T.finMax + 20) * 1000);
-    };
+    window.addEventListener('pointerup', geste, true);
+    window.addEventListener('keydown', geste, true);
     // La salutation attend (au plus 1,5 s de plus) de savoir si un élève est connecté.
+    // Voix bloquée par Chrome (« not-allowed ») : elle partira au premier geste.
     const saluer = (essai = 0) => {
       if (statusRef.current === 'loading' && essai < 6) return plus(250, () => saluer(essai + 1));
-      parler(salutation(statusRef.current === 'authenticated' ? nomRef.current : null).dit, () => { parole = true; finir(); }, bloque);
+      dire(() => envoyer('bloquee'));
     };
     plus(tSalut * 1000, () => saluer());
     const touche = (e: KeyboardEvent) => { if (e.key === 'Escape') fermer(); };
     window.addEventListener('keydown', touche);
     return () => {
       window.removeEventListener('keydown', touche);
-      arreterEcoute();
+      window.removeEventListener('pointerup', geste, true);
+      window.removeEventListener('keydown', geste, true);
       minuteurs.current.forEach(clearTimeout);
     };
   }, [fermer]);
@@ -238,7 +248,7 @@ export default function IntroAccueil() {
       {/* i) Salutation : écrite sous le logo (élèves sans son ou malentendants) et dite à voix haute */}
       <div className={`${s.salut} ${calme && etape === 'compo' ? s.cache : ''}`}>
         <p className={s.salutTexte} aria-live="polite">{texte}</p>
-        {attenteClic && !sortie && <p className={s.indice}>Touchez l’écran ou appuyez sur une touche pour entendre l’accueil.</p>}
+        {indice && !sortie && <p className={s.indice}>{TEXTE_INDICE}</p>}
       </div>
     </div>
   );
