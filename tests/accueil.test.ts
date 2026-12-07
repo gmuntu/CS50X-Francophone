@@ -2,7 +2,10 @@
 // salutation avec le prénom, hors ligne (aucun fichier externe), « Réduire les animations » respecté.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { CLASSE_ACCUEIL, CLE_SESSION, SANS_ACCUEIL, SCRIPT_ACCUEIL, salutation, T } from '@/lib/accueil/accueil';
+import {
+  ACCUEIL_DEPART, CLASSE_ACCUEIL, CLE_SESSION, SANS_ACCUEIL, SCRIPT_ACCUEIL, TEXTE_INDICE, indiceAccueil, salutation,
+  suiteAccueil, T, type EvenementAccueil,
+} from '@/lib/accueil/accueil';
 import { ETOILES_CGG } from '@/lib/accueil/cgg-etoiles';
 import { SAVOIRIA } from '@/lib/accueil/savoiria-traces';
 
@@ -87,11 +90,10 @@ describe('Dessins et séquence', () => {
     // les pages sont allumées avant que SavoirIA se réduise
     expect(T.livre + 0.15 + 6 * 0.04 + 0.45).toBeLessThanOrEqual(T.reduit);
   });
-  it('environ 7 s d’animation ; la phrase reste affichée au moins 2 s ; fin au plus tard à 10,5 s', () => {
+  it('environ 7 s d’animation ; la phrase reste affichée au moins 2 s', () => {
     expect(T.retour + 0.5).toBeLessThanOrEqual(7);
     expect(T.fin - T.salutation).toBeGreaterThanOrEqual(2);
     expect(T.salutation).toBeGreaterThan(T.finCgg);
-    expect(T.finMax).toBeLessThanOrEqual(10.5);
   });
   it('un seul parcours du circuit : au retour, seulement un éclat', () => {
     const tsx = readFileSync('components/accueil/intro-accueil.tsx', 'utf8');
@@ -137,16 +139,57 @@ describe('Salutation visible et audible', () => {
   });
   it('voix bloquée par Chrome (« not-allowed », pas encore de clic) : elle part au premier clic ou à la première touche', () => {
     expect(tsx).toMatch(/e\.error === 'not-allowed' \? bloque\(\)/);
-    expect(tsx).toMatch(/addEventListener\('pointerup', premierGeste, true\)/);
-    expect(tsx).toMatch(/addEventListener\('keydown', premierGeste, true\)/);
-    expect(tsx).toMatch(/Touchez l’écran ou appuyez sur une touche pour entendre l’accueil/);
+    expect(tsx).toMatch(/addEventListener\('pointerup', geste, true\)/);
+    expect(tsx).toMatch(/addEventListener\('keydown', geste, true\)/);
+    expect(tsx).toMatch(/\{TEXTE_INDICE\}/);
     // « Passer » et Échap ne déclenchent pas la voix
-    expect(tsx).toMatch(/e\.key === 'Escape'\) return;/);
+    expect(tsx).toMatch(/e\.key === 'Escape' \|\| e\.repeat\) return;/);
     expect(tsx).toMatch(/closest\?\.\('\[data-passer\]'\)/);
   });
   it('ordinateurs d’école : son autorisé dès le lancement (politique Chromium AutoplayAllowlist)', () => {
     for (const f of ['public/savoiria-local.sh', 'scripts/poste-admin/installer-hors-ligne.sh'])
       expect(readFileSync(f, 'utf8'), f).toMatch(/"AutoplayAllowlist": \["(\$LOCAL_URL|http:\/\/localhost:3000)"/);
     expect(readFileSync('public/savoiria-voix.sh', 'utf8')).toMatch(/"AutoplayAllowlist": \["https:\/\/www\.savoiria\.online"/);
+  });
+});
+
+describe('Fin de l’accueil : on entre après un geste, la phrase n’est jamais coupée', () => {
+  const jouer = (evs: EvenementAccueil[]) => {
+    let etat = ACCUEIL_DEPART;
+    const traces: { parler: boolean; fermer: boolean; indice: boolean }[] = [];
+    for (const ev of evs) {
+      const r = suiteAccueil(etat, ev);
+      etat = r.etat;
+      traces.push({ parler: r.parler, fermer: r.fermer, indice: indiceAccueil(etat) });
+    }
+    return traces;
+  };
+  it('voix autorisée : sans geste, l’image reste ; « Touchez l’écran pour commencer » après la phrase', () => {
+    const t = jouer(['debutParole', 'finParole', 'minimum']);
+    expect(t.some((x) => x.fermer)).toBe(false);
+    expect(t.at(-1)!.indice).toBe(true);
+    expect(jouer(['debutParole', 'finParole', 'minimum', 'geste']).at(-1)!.fermer).toBe(true);
+  });
+  it('geste pendant la phrase : pas coupée, on entre à la fin de la phrase', () => {
+    const t = jouer(['debutParole', 'minimum', 'geste', 'finParole']);
+    expect(t[2].fermer).toBe(false);
+    expect(t[3].fermer).toBe(true);
+    expect(t.every((x) => !x.parler)).toBe(true);
+  });
+  it('voix bloquée : le premier geste lance la voix, on entre à la fin de la phrase', () => {
+    const t = jouer(['bloquee', 'minimum', 'geste', 'debutParole', 'geste', 'finParole']);
+    expect(t[0].indice).toBe(true);
+    expect(t[2]).toEqual({ parler: true, fermer: false, indice: false });
+    expect(t[4].parler).toBe(false); // un 2e toucher ne relance pas la phrase
+    expect(t[5].fermer).toBe(true);
+  });
+  it('un geste avant la salutation ne compte pas ; la phrase reste au moins jusqu’à la fin minimale', () => {
+    expect(jouer(['geste', 'debutParole', 'finParole', 'minimum']).at(-1)!.fermer).toBe(false);
+    expect(jouer(['debutParole', 'geste', 'finParole']).at(-1)!.fermer).toBe(false);
+  });
+  it('plus aucune fermeture automatique ; petit texte affiché', () => {
+    const tsx = readFileSync('components/accueil/intro-accueil.tsx', 'utf8');
+    expect(tsx).not.toMatch(/T\.finMax|attenteGeste/);
+    expect(TEXTE_INDICE).toBe("Touchez l'écran pour commencer");
   });
 });

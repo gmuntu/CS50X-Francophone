@@ -30,6 +30,33 @@ export const T = {
   etoiles: 3.75, pasEtoile: 0.04,
   crochets: 4.8, eclat: 5.35,
   finCgg: 5.85, retour: 6.05, eclatFinal: 6.45,
-  // la phrase reste affichée au moins 2 s ; voix bloquée sans geste : on l'attend 2,5 s au plus avant de fermer
-  salutation: 6.3, fin: 8.3, attenteGeste: 2.5, finMax: 10.5,
+  // la phrase reste affichée au moins 2 s, puis jusqu'à ce que l'élève touche l'écran, clique ou appuie sur une touche
+  salutation: 6.3, fin: 8.3,
+  // filet de sécurité : si la voix du système ne signale jamais sa fin, on la considère finie après ce délai
+  paroleMax: 15,
 };
+
+/** Fin de l'accueil : la phrase n'est jamais coupée, et on n'entre sur le site qu'après un geste de l'élève.
+ *  - voix autorisée : elle est dite ; ensuite « Touchez l'écran pour commencer » ; le geste fait entrer ;
+ *  - voix bloquée par Chrome (aucun clic depuis le lancement) : le premier geste la lance, on entre à la fin de la phrase ;
+ *  - un geste pendant la phrase ne la coupe pas : on entre quand elle se termine.
+ *  Les gestes faits avant la salutation ne comptent pas. « Passer » et Échap restent une sortie immédiate. */
+export type EtatAccueil = { parole: 'avant' | 'enCours' | 'bloquee' | 'finie'; minimum: boolean; geste: boolean };
+export type EvenementAccueil = 'debutParole' | 'bloquee' | 'finParole' | 'minimum' | 'geste';
+export const ACCUEIL_DEPART: EtatAccueil = { parole: 'avant', minimum: false, geste: false };
+
+export function suiteAccueil(e: EtatAccueil, ev: EvenementAccueil): { etat: EtatAccueil; parler: boolean; fermer: boolean } {
+  let etat = e;
+  let parler = false;
+  if (ev === 'debutParole') etat = { ...e, parole: 'enCours' };
+  else if (ev === 'bloquee') etat = { ...e, parole: 'bloquee' };
+  else if (ev === 'finParole') etat = { ...e, parole: 'finie' };
+  else if (ev === 'minimum') etat = { ...e, minimum: true };
+  else if (ev === 'geste' && e.parole === 'bloquee') { etat = { ...e, parole: 'enCours', geste: true }; parler = true; }
+  else if (ev === 'geste' && e.parole !== 'avant') etat = { ...e, geste: true };
+  return { etat, parler, fermer: etat.parole === 'finie' && etat.minimum && etat.geste };
+}
+
+/** « Touchez l'écran pour commencer » : voix bloquée (le toucher la lancera), ou phrase finie et pas encore de geste. */
+export const indiceAccueil = (e: EtatAccueil) => e.parole === 'bloquee' || (e.parole === 'finie' && e.minimum && !e.geste);
+export const TEXTE_INDICE = "Touchez l'écran pour commencer";
