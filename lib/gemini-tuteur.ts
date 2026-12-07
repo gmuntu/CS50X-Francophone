@@ -16,6 +16,17 @@ export const modeleGemma = () => process.env.MODELE || 'gemma4:e2b';
 /** Réponse vocale sur Gemma : 2 à 3 phrases, donc peu de jetons (lecture plus rapide sur un petit ordinateur). */
 export const JETONS_VOIX_GEMMA = 160;
 
+/** Ajouté à la consigne de Socrate quand Gemma répond (Ollama ou Chrome) : les petits modèles flattent volontiers. */
+export const CONSIGNE_GEMMA = "\nNe commence jamais par « C'est une excellente question » ou une formule semblable, et ne flatte pas la question : réponds directement.";
+
+/** Réponse de /api/tutor quand Gemma tourne dans Chrome : le navigateur reçoit la consigne préparée et répond lui-même. */
+export { ENTETE_GEMMA_NAVIGATEUR } from '@/lib/gemma-navigateur-config';
+export type PreparationGemma = {
+  systeme: string;
+  messages: { role: 'user' | 'assistant'; content: string }[];
+  maxTokens: number;
+};
+
 export const ENTETES_FLUX = {
   'Content-Type': 'text/plain; charset=utf-8',
   'Cache-Control': 'no-cache',
@@ -25,7 +36,7 @@ export const ENTETES_FLUX = {
 export type MessageTuteur = { role?: string; content?: unknown };
 
 /** Messages de la conversation au format Gemini (rôles alternés, commence par l'élève). */
-function versContenus(messages: MessageTuteur[]) {
+export function versContenus(messages: MessageTuteur[]) {
   const rawContents: { role: 'user' | 'model'; parts: { text: string }[] }[] = [];
   for (const m of Array.isArray(messages) ? messages : []) {
     const text = String(m?.content ?? '').trim();

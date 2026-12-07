@@ -3,6 +3,8 @@
 // l'écran principal de l'élève. Toutes les questions écrites et vocales à Socrate passent par
 // envoyerTuteur() : la même conversation est envoyée quel que soit le moteur.
 
+import { ENTETE_GEMMA_NAVIGATEUR } from '@/lib/gemma-navigateur-config';
+
 export type ModeMoteur = 'auto' | 'gemini' | 'gemma';
 
 /** Clé du navigateur. Elle ne commence pas par « socrate- » : le réglage survit à l'effacement des données hors ligne (lib/offline.ts). */
@@ -65,15 +67,32 @@ export const LIBELLES_MODE: Record<ModeMoteur, string> = { auto: 'Auto', gemini:
 /**
  * Pose la question à Socrate (/api/tutor) avec le moteur choisi. Lit dans la réponse le moteur qui a
  * vraiment répondu (en-tête X-Savoiria-Moteur), le garde en mémoire et prévient le badge.
+ * Sur l'ordinateur SavoirIA, si Gemma est chargé dans Chrome (lib/gemma-navigateur.ts), le serveur renvoie
+ * la consigne préparée et Chrome répond lui-même ; en cas d'échec, la question repart vers Ollama.
+ * La réponse a toujours le même format, quel que soit le moteur.
  */
 export async function envoyerTuteur(corps: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
   const horsLigne = typeof navigator !== 'undefined' && navigator.onLine === false;
-  const r = await fetch('/api/tutor', {
+  const mode = lireMode();
+  const gn = GEMMA_POSSIBLE && mode !== 'gemini' ? await import('@/lib/gemma-navigateur') : null;
+  // « Gemma local » attend un chargement en cours (20 s au plus) ; « Auto » n'attend pas (Gemini répond d'abord).
+  const navigateur = gn ? await gn.gemmaNavigateurPret(mode === 'gemma' ? 20_000 : 0) : false;
+  const demander = (avecNavigateur: boolean) => fetch('/api/tutor', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...corps, moteur: lireMode(), horsLigne }),
+    body: JSON.stringify({ ...corps, moteur: mode, horsLigne, ...(avecNavigateur ? { navigateur: true } : {}) }),
     signal,
   });
+  let r = await demander(navigateur);
+  if (gn && r.ok && r.headers.get(ENTETE_GEMMA_NAVIGATEUR) === '1') {
+    const fait = await gn.repondreGemmaNavigateur(await r.json(), signal);
+    if (fait) {
+      noterMoteur(fait.moteur);
+      return fait.reponse;
+    }
+    if (signal?.aborted) throw new DOMException('Réponse interrompue', 'AbortError');
+    r = await demander(false); // Gemma de Chrome en échec : Ollama répond
+  }
   const moteur = r.headers.get('X-Savoiria-Moteur');
   if (r.ok && moteur) noterMoteur(moteur);
   return r;

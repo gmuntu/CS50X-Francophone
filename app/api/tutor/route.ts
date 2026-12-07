@@ -9,8 +9,8 @@ import { depasse } from '@/lib/quota';
 import { resumeCarnet } from '@/lib/carnet';
 import { bornerMessages, lireJsonBorne, parametresPropres, preparerTuteur, type ParametresTuteur } from '@/lib/tuteur-consigne';
 import {
-  ENTETE_MOTEUR, ENTETES_FLUX, JETONS_VOIX_GEMMA, fluxGemini, modeleGemma, moteurValide,
-  type MessageTuteur, type Moteur,
+  CONSIGNE_GEMMA, ENTETE_GEMMA_NAVIGATEUR, ENTETE_MOTEUR, ENTETES_FLUX, JETONS_VOIX_GEMMA, fluxGemini, modeleGemma,
+  moteurValide, versContenus, type MessageTuteur, type Moteur, type PreparationGemma,
 } from '@/lib/gemini-tuteur';
 import { DELAI_GEMINI_FORCE_MS, echecRecent, relaisIAPossible, relaisTuteur } from '@/lib/relais-poste-ia';
 
@@ -37,8 +37,10 @@ const jsonErreur = (error: string, status: number) => new Response(JSON.stringif
  *   Gemma répond sans rien demander. En Gemini forcé, pas de repli : un message clair.
  * La même conversation (messages) est envoyée quel que soit le moteur.
  */
-async function repondreAvecMoteur({ moteur, systeme, messages, modeleTexte, voix, horsLigne, userId, parametres, messagesBruts, carnet }: {
+async function repondreAvecMoteur({ moteur, systeme, messages, modeleTexte, voix, horsLigne, navigateur, userId, parametres, messagesBruts, carnet }: {
   moteur: Moteur; systeme: string; messages: MessageTuteur[]; modeleTexte: string; voix: boolean; horsLigne: boolean;
+  /** Gemma est chargé dans Chrome (lib/gemma-navigateur.ts) : il répond lui-même, Ollama reste en secours. */
+  navigateur: boolean;
   userId: string; carnet: string;
   /** Pour le relais : seulement les paramètres de contexte et la conversation d'origine (le site en ligne refait la consigne). */
   parametres: ParametresTuteur; messagesBruts: MessageTuteur[];
@@ -55,14 +57,25 @@ async function repondreAvecMoteur({ moteur, systeme, messages, modeleTexte, voix
     }
   }
 
-  // Gemma sur cet ordinateur (lib/local-ai.ts détourne l'appel « Gemini » vers Ollama).
-  // Réponse vocale : 2 à 3 phrases, donc peu de jetons.
+  // Gemma sur cet ordinateur : dans Chrome (carte graphique) si le navigateur l'a chargé, sinon Ollama
+  // (lib/local-ai.ts détourne l'appel « Gemini » vers Ollama). Réponse vocale : 2 à 3 phrases, donc peu de jetons.
   const gemma = async () => {
+    const systemeGemma = systeme + CONSIGNE_GEMMA;
+    if (navigateur) {
+      const preparation: PreparationGemma = {
+        systeme: systemeGemma,
+        messages: versContenus(messages).map((c) => ({ role: c.role === 'model' ? 'assistant' : 'user', content: c.parts[0].text })),
+        maxTokens: voix ? JETONS_VOIX_GEMMA : 2048,
+      };
+      return new Response(JSON.stringify(preparation), {
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', [ENTETE_GEMMA_NAVIGATEUR]: '1' },
+      });
+    }
     // Sans l'interception locale, on refuse plutôt que d'appeler Google avec une fausse clé.
     if (!interceptionLocale()) return jsonErreur("L'IA de cet ordinateur (Gemma) n'est pas démarrée.", 503);
     try {
       return await fluxGemini({
-        systeme, messages, modele: modeleTexte, cle: 'local',
+        systeme: systemeGemma, messages, modele: modeleTexte, cle: 'local',
         maxTokens: voix ? JETONS_VOIX_GEMMA : 2048,
         entetes: { [ENTETE_MOTEUR]: modeleGemma() },
       });
@@ -131,7 +144,7 @@ export async function POST(request: NextRequest) {
     if (moteur !== undefined) {
       const r = await repondreAvecMoteur({
         moteur, systeme, messages, modeleTexte, voix: body?.voix === true, horsLigne: body?.horsLigne === true,
-        userId: String((session.user as any).id ?? ''), parametres: body, messagesBruts, carnet,
+        navigateur: body?.navigateur === true, userId: String((session.user as any).id ?? ''), parametres: body, messagesBruts, carnet,
       });
       if (r) return r;
     }
