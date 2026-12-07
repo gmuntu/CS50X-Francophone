@@ -310,3 +310,42 @@ describe('envoyerTuteur (lib/choix-moteur) sur le poste', () => {
     expect(creations).toHaveLength(0);
   });
 });
+
+describe('Préchargement de Gemma dans Chrome (accueil, pages de Socrate)', () => {
+  const attendre = () => new Promise((ok) => setTimeout(ok, 20));
+  const mode = (m: string | null) => vi.stubGlobal('localStorage', { getItem: () => m, setItem: () => {} });
+
+  it('poste, mode Auto : le chargement part tout de suite, une seule fois', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SAVOIRIA_LOCAL', '1');
+    const { creations } = fauxLiteRt();
+    navigateurAvecGpu();
+    mode(null);
+    const cm = await import('@/lib/choix-moteur');
+    cm.prechargerGemmaNavigateur();
+    cm.prechargerGemmaNavigateur();
+    await attendre();
+    expect(creations).toHaveLength(1);
+    const gn = await import('@/lib/gemma-navigateur');
+    expect(gn.etatGemmaNavigateur()).toBe('pret');
+  });
+
+  it('Gemini choisi ou site en ligne : rien ne se charge', async () => {
+    const { creations } = fauxLiteRt();
+    navigateurAvecGpu();
+    mode('gemini');
+    vi.stubEnv('NEXT_PUBLIC_SAVOIRIA_LOCAL', '1');
+    (await import('@/lib/choix-moteur')).prechargerGemmaNavigateur();
+    vi.resetModules();
+    vi.unstubAllEnvs();
+    mode(null);
+    (await import('@/lib/choix-moteur')).prechargerGemmaNavigateur();
+    await attendre();
+    expect(creations).toHaveLength(0);
+  });
+
+  it('l’accueil et les pages de Socrate lancent le préchargement', async () => {
+    const { readFile } = await import('node:fs/promises');
+    expect(await readFile('components/accueil/intro-accueil.tsx', 'utf8')).toContain('prechargerGemmaNavigateur();');
+    expect(await readFile('lib/socrate-local.ts', 'utf8')).toContain('prechargerGemmaNavigateur();');
+  });
+});

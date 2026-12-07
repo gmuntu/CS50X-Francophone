@@ -65,6 +65,16 @@ export function libelleMoteur(moteur: string | null | undefined): string {
 export const LIBELLES_MODE: Record<ModeMoteur, string> = { auto: 'Auto', gemini: 'Gemini', gemma: 'Gemma local' };
 
 /**
+ * Lance tout de suite le chargement de Gemma dans Chrome (une seule fois par onglet), sans attendre la
+ * première question : pendant l'animation d'accueil, ou en arrivant sur une page de Socrate.
+ * Rien si Gemini est choisi ou hors de l'ordinateur SavoirIA.
+ */
+export function prechargerGemmaNavigateur(): void {
+  if (!GEMMA_POSSIBLE || typeof window === 'undefined' || lireMode() === 'gemini') return;
+  import('@/lib/gemma-navigateur').then((g) => g.chargerGemmaNavigateur()).catch(() => {});
+}
+
+/**
  * Pose la question à Socrate (/api/tutor) avec le moteur choisi. Lit dans la réponse le moteur qui a
  * vraiment répondu (en-tête X-Savoiria-Moteur), le garde en mémoire et prévient le badge.
  * Sur l'ordinateur SavoirIA, si Gemma est chargé dans Chrome (lib/gemma-navigateur.ts), le serveur renvoie
