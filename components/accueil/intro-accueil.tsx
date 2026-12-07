@@ -5,9 +5,11 @@
 // centre avec un seul éclat et « Bonjour [prénom], bienvenue sur SavoirIA. » est dit à voix haute.
 // CSS et SVG seulement (rien à télécharger hors du site) ; voix du système (synthèse vocale locale, hors ligne).
 // Une fois par session ; « Passer » ou Échap ; « Réduire les animations » : logos fixes + salutation.
+// Sur l'ordinateur SavoirIA, Gemma commence à se charger dans Chrome dès le début de l'accueil.
 // À la fin, l'image reste affichée jusqu'à un toucher, un clic ou une touche (« Touchez l'écran pour commencer »).
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useSession } from 'next-auth/react';
+import { prechargerGemmaNavigateur } from '@/lib/choix-moteur';
 import {
   ACCUEIL_DEPART, CLASSE_ACCUEIL, CLE_SESSION, TEXTE_INDICE, indiceAccueil, salutation, suiteAccueil, T,
   type EtatAccueil, type EvenementAccueil,
@@ -81,6 +83,8 @@ export default function IntroAccueil() {
     const reduit = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     setCalme(reduit);
     setActif(true);
+    // Ordinateur SavoirIA : Gemma se charge dans Chrome pendant l'accueil (prêt pour la première question).
+    prechargerGemmaNavigateur();
     const plus = (ms: number, f: () => void) => { minuteurs.current.push(window.setTimeout(f, ms)); };
     // Réduire les animations : SavoirIA, « Propulsé par la technologie » et CGG+ Live fixes, puis SavoirIA seul + salutation.
     const tSalut = reduit ? 2.2 : T.salutation;

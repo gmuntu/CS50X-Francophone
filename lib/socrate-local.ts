@@ -1,4 +1,4 @@
-import { envoyerTuteur, lireMode, messageErreurTuteur } from '@/lib/choix-moteur';
+import { envoyerTuteur, lireMode, messageErreurTuteur, prechargerGemmaNavigateur } from '@/lib/choix-moteur';
 import { executerCommande, reconnaitreIci, type ResultatCommande } from '@/lib/commandes-navigateur';
 
 // Socrate hors ligne : dialogue avec le petit serveur installé sur les ordinateurs SavoirIA
@@ -60,6 +60,7 @@ export function prechaufferTuteur(corps: { moduleId?: number; course?: string; w
   if (!ORDINATEUR_LOCAL || lireMode() === 'gemini') return () => {};
   // Petit délai : un élève qui ne fait que passer sur la page ne lance rien.
   const t = setTimeout(() => {
+    prechargerGemmaNavigateur(); // déjà chargé pendant l'accueil : ne fait rien
     fetch('/api/tutor/prechauffer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }).catch(() => {});
   }, 1500);
   return () => clearTimeout(t);

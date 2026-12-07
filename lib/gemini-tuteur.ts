@@ -16,8 +16,8 @@ export const modeleGemma = () => process.env.MODELE || 'gemma4:e2b';
 /** Réponse vocale sur Gemma : 2 à 3 phrases, donc peu de jetons (lecture plus rapide sur un petit ordinateur). */
 export const JETONS_VOIX_GEMMA = 160;
 
-/** Ajouté à la consigne de Socrate quand Gemma répond (Ollama ou Chrome) : les petits modèles flattent volontiers. */
-export const CONSIGNE_GEMMA = "\nNe commence jamais par « C'est une excellente question » ou une formule semblable, et ne flatte pas la question : réponds directement.";
+/** Ajouté à la consigne de Socrate dans /api/tutor, quel que soit le moteur (Gemini, Gemma dans Chrome ou Ollama). */
+export const CONSIGNE_SANS_FLATTERIE ="\nNe commence jamais par « C'est une excellente question » ou une formule semblable, et ne flatte pas la question : réponds directement.";
 
 /** Réponse de /api/tutor quand Gemma tourne dans Chrome : le navigateur reçoit la consigne préparée et répond lui-même. */
 export { ENTETE_GEMMA_NAVIGATEUR } from '@/lib/gemma-navigateur-config';
