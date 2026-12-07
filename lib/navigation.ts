@@ -10,6 +10,6 @@ export function enregistrerNavigation(f: (adresse: string) => void): () => void 
 }
 
 export function naviguer(adresse: string) {
-  if (pousser && adresse.startsWith('/')) pousser(adresse);
+  if (pousser && adresse.startsWith('/') && !adresse.startsWith('//')) pousser(adresse);
   else window.location.assign(adresse);
 }
