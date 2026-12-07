@@ -1,16 +1,16 @@
 // Choix du « cerveau » de Socrate, côté navigateur : Auto (défaut), Gemini, ou Gemma local.
-// Réglé dans l'administration (/admin/moteur-ia) ou dans le profil (Réglages avancés), jamais sur
-// l'écran principal de l'élève. Toutes les questions écrites et vocales à Socrate passent par
+// Réglé dans l'administration (/admin/moteur-ia), dans le profil (Réglages avancés) et, sur l'ordinateur
+// SavoirIA, en cliquant le badge près de Socrate. Toutes les questions écrites et vocales à Socrate passent par
 // envoyerTuteur() : la même conversation est envoyée quel que soit le moteur.
 
-import { ENTETE_GEMMA_NAVIGATEUR } from '@/lib/gemma-navigateur-config';
+import { ENTETE_GEMMA_NAVIGATEUR, EVENEMENT_MOTEUR } from '@/lib/gemma-navigateur-config';
+
+export { EVENEMENT_MOTEUR };
 
 export type ModeMoteur = 'auto' | 'gemini' | 'gemma';
 
 /** Clé du navigateur. Elle ne commence pas par « socrate- » : le réglage survit à l'effacement des données hors ligne (lib/offline.ts). */
 export const CLE_MOTEUR = 'savoiria-moteur-ia';
-/** Événement émis quand le mode change ou qu'une réponse arrive (pour le badge). */
-export const EVENEMENT_MOTEUR = 'savoiria-moteur-ia';
 
 /** Gemma n'existe que sur l'ordinateur SavoirIA (installation de l'école). */
 export const GEMMA_POSSIBLE = process.env.NEXT_PUBLIC_SAVOIRIA_LOCAL === '1';
@@ -52,13 +52,15 @@ export function abonnerMoteur(rappel: () => void): () => void {
   return () => { window.removeEventListener(EVENEMENT_MOTEUR, rappel); window.removeEventListener('storage', rappel); };
 }
 
-/** Nom court affiché : 'gemma4:e2b' -> 'Gemma e2b', 'gemini' -> 'Gemini'. */
+/** Nom court affiché, toujours avec l'endroit où Gemma tourne :
+ *  'gemma4:e4b (Chrome)' -> 'Gemma e4b (Chrome)' ; 'gemma4:e2b' (réponse du serveur) -> 'Gemma e2b (Ollama)'. */
 export function libelleMoteur(moteur: string | null | undefined): string {
   if (!moteur) return '';
   if (moteur === 'gemini') return 'Gemini';
   if (moteur === 'gemini-live') return 'Gemini Live';
-  const g = moteur.match(/^gemma\d*:?(.*)$/i);
-  if (g) return g[1] ? `Gemma ${g[1]}` : 'Gemma';
+  const chrome = /\s*\(Chrome\)$/.test(moteur);
+  const g = moteur.replace(/\s*\(Chrome\)$/, '').match(/^gemma\d*:?(.*)$/i);
+  if (g) return `${g[1] ? `Gemma ${g[1]}` : 'Gemma'} (${chrome ? 'Chrome' : 'Ollama'})`;
   return moteur.slice(0, 30);
 }
 
@@ -85,8 +87,10 @@ export async function envoyerTuteur(corps: Record<string, unknown>, signal?: Abo
   const horsLigne = typeof navigator !== 'undefined' && navigator.onLine === false;
   const mode = lireMode();
   const gn = GEMMA_POSSIBLE && mode !== 'gemini' ? await import('@/lib/gemma-navigateur') : null;
-  // « Gemma local » attend un chargement en cours (20 s au plus) ; « Auto » n'attend pas (Gemini répond d'abord).
-  const navigateur = gn ? await gn.gemmaNavigateurPret(mode === 'gemma' ? 20_000 : 0) : false;
+  // Gemma répondra (« Gemma local », ou « Auto » sans Internet) : on attend que Chrome finisse de le charger
+  // (20 s au plus) plutôt que de passer à Ollama. « Auto » avec Internet n'attend pas : Gemini répond.
+  const attendre = mode === 'gemma' || (mode === 'auto' && horsLigne);
+  const navigateur = gn ? await gn.gemmaNavigateurPret(attendre ? 20_000 : 0) : false;
   const demander = (avecNavigateur: boolean) => fetch('/api/tutor', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

@@ -13,5 +13,8 @@ export const BASE_GEMMA_NAVIGATEUR = '/api/gemma-navigateur';
 /** Taille de conversation : comme Ollama sur le poste (4096 jetons). */
 export const CONTEXTE_GEMMA_NAVIGATEUR = 4096;
 
+/** Événement émis quand le mode change, qu'une réponse arrive ou que Gemma de Chrome change d'état (badge, sélecteur). */
+export const EVENEMENT_MOTEUR = 'savoiria-moteur-ia';
+
 /** En-tête de /api/tutor : « 1 » = la réponse contient la consigne préparée, Chrome doit répondre lui-même. */
 export const ENTETE_GEMMA_NAVIGATEUR = 'X-Savoiria-Gemma-Navigateur';

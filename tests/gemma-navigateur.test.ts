@@ -349,3 +349,68 @@ describe('Préchargement de Gemma dans Chrome (accueil, pages de Socrate)', () =
     expect(await readFile('lib/socrate-local.ts', 'utf8')).toContain('prechargerGemmaNavigateur();');
   });
 });
+
+describe('Badge et choix du moteur sans couper le Wi-Fi', () => {
+  it('le badge dit toujours où tourne Gemma : (Chrome) ou (Ollama)', async () => {
+    const { libelleMoteur } = await import('@/lib/choix-moteur');
+    expect(libelleMoteur('gemma4:e4b (Chrome)')).toBe('Gemma e4b (Chrome)');
+    expect(libelleMoteur('gemma4:e2b (Chrome)')).toBe('Gemma e2b (Chrome)');
+    expect(libelleMoteur('gemma4:e2b')).toBe('Gemma e2b (Ollama)');
+    expect(libelleMoteur('gemini')).toBe('Gemini');
+  });
+
+  it('Auto sans Internet : on attend Gemma de Chrome au lieu de passer à Ollama', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SAVOIRIA_LOCAL', '1');
+    fauxLiteRt();
+    vi.stubGlobal('navigator', { onLine: false, gpu: { requestAdapter: async () => ({ info: { isFallbackAdapter: false } }) } });
+    vi.stubGlobal('window', { dispatchEvent: () => true });
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
+    const corps: any[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init?: RequestInit) => {
+      corps.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify(preparation), { headers: { 'X-Savoiria-Gemma-Navigateur': '1' } });
+    }));
+    const cm = await import('@/lib/choix-moteur');
+    const r = await cm.envoyerTuteur({ messages: historique });
+    expect(corps[0]).toMatchObject({ moteur: 'auto', horsLigne: true, navigateur: true });
+    expect(await lireFlux(r)).toBe('Une boucle répète.');
+    expect(cm.libelleMoteur(cm.lireDernierMoteur())).toBe('Gemma e4b (Chrome)');
+  });
+
+  it('Auto avec Internet : pas d’attente (Gemini répond)', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SAVOIRIA_LOCAL', '1');
+    fauxLiteRt();
+    navigateurAvecGpu();
+    vi.stubGlobal('window', { dispatchEvent: () => true });
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
+    const corps: any[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init?: RequestInit) => {
+      corps.push(JSON.parse(String(init?.body)));
+      return new Response('data: [DONE]\n\n', { headers: { 'X-Savoiria-Moteur': 'gemini' } });
+    }));
+    await (await import('@/lib/choix-moteur')).envoyerTuteur({ messages: historique });
+    expect(corps[0].navigateur).toBeUndefined();
+  });
+
+  it('la raison est gardée : E4B refusé, pas de carte graphique', async () => {
+    fauxLiteRt({ echecs: ['E4B'] });
+    navigateurAvecGpu();
+    let gn = await import('@/lib/gemma-navigateur');
+    expect(await gn.chargerGemmaNavigateur()).toBe(true);
+    expect(gn.modeleGemmaNavigateur()).toBe('gemma4:e2b');
+    expect(gn.raisonGemmaNavigateur()).toContain('gemma4:e4b ne se charge pas : mémoire insuffisante');
+
+    vi.resetModules();
+    navigateurAvecGpu(true, true);
+    gn = await import('@/lib/gemma-navigateur');
+    expect(await gn.chargerGemmaNavigateur()).toBe(false);
+    expect(gn.raisonGemmaNavigateur()).toContain('logicielle');
+  });
+
+  it('sur le poste, le badge ouvre le choix Auto / Gemini / Gemma local', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const badge = await readFile('components/moteur-ia/badge-moteur.tsx', 'utf8');
+    expect(badge).toContain('<ChoixMoteur />');
+    expect(badge).toContain('if (!GEMMA_POSSIBLE) return <span');
+  });
+});

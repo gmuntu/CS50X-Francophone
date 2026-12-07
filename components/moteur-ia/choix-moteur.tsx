@@ -1,7 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { GEMMA_POSSIBLE, LIBELLES_MODE, abonnerMoteur, ecrireMode, lireMode, type ModeMoteur } from '@/lib/choix-moteur';
+import { GEMMA_POSSIBLE, LIBELLES_MODE, abonnerMoteur, ecrireMode, lireMode, prechargerGemmaNavigateur, type ModeMoteur } from '@/lib/choix-moteur';
 
 const AIDE: Record<ModeMoteur, string> = {
   auto: 'Gemini quand Internet répond vite ; sinon l’IA de l’ordinateur prend le relais, sans rien demander.',
@@ -14,7 +14,10 @@ export default function ChoixMoteur() {
   // Réglage lu dans le navigateur seulement (rien côté serveur) ; suivi si un autre onglet le change.
   const mode = useSyncExternalStore<ModeMoteur | null>(abonnerMoteur, lireMode, () => null);
   if (!mode) return null;
-  const choisir = (m: ModeMoteur) => ecrireMode(m); // prévient tous les abonnés (badge compris)
+  const choisir = (m: ModeMoteur) => {
+    ecrireMode(m); // prévient tous les abonnés (badge compris)
+    prechargerGemmaNavigateur(); // Auto ou Gemma local : Gemma commence à se charger dans Chrome (rien si Gemini)
+  };
   return (
     <fieldset className="space-y-2">
       <legend className="text-xs font-bold text-muted-foreground mb-1.5">Moteur de Socrate</legend>

@@ -6,7 +6,7 @@
 
 import type { Engine } from '@litert-lm/core';
 import type { PreparationGemma } from '@/lib/gemini-tuteur';
-import { BASE_GEMMA_NAVIGATEUR, CONTEXTE_GEMMA_NAVIGATEUR, MODELES_NAVIGATEUR } from '@/lib/gemma-navigateur-config';
+import { BASE_GEMMA_NAVIGATEUR, CONTEXTE_GEMMA_NAVIGATEUR, EVENEMENT_MOTEUR, MODELES_NAVIGATEUR } from '@/lib/gemma-navigateur-config';
 
 export type EtatGemmaNavigateur = 'inactif' | 'chargement' | 'pret' | 'indisponible';
 
@@ -14,23 +14,36 @@ let etat: EtatGemmaNavigateur = 'inactif';
 let moteur: Engine | null = null;
 let modele: string | null = null;
 let chargement: Promise<boolean> | null = null;
+// Pourquoi E4B n'est pas utilisé (pas de carte graphique, mémoire…) : affiché dans le sélecteur près de Socrate.
+let raison = '';
 // Une seule réponse à la fois sur la carte graphique.
 let file: Promise<void> = Promise.resolve();
 
 export const etatGemmaNavigateur = () => etat;
 export const modeleGemmaNavigateur = () => modele;
+export const raisonGemmaNavigateur = () => raison;
+
+/** Change l'état et prévient le badge et le sélecteur. */
+function changer(e: EtatGemmaNavigateur, r = raison) {
+  etat = e;
+  raison = r;
+  try { window.dispatchEvent(new CustomEvent(EVENEMENT_MOTEUR)); } catch {}
+}
+const message = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 160);
 
 /** Nom affiché par le badge : 'gemma4:e4b' -> « Gemma e4b (Chrome) » (voir libelleMoteur). */
 export const nomMoteurNavigateur = (m: string) => `${m} (Chrome)`;
 
-/** WebGPU avec une vraie carte graphique (pas l'émulation logicielle, beaucoup trop lente). */
-async function carteGraphique(): Promise<boolean> {
+/** WebGPU avec une vraie carte graphique (pas l'émulation logicielle, beaucoup trop lente). Renvoie '' si oui, sinon la raison. */
+async function carteGraphique(): Promise<string> {
   try {
     const gpu = (navigator as any).gpu;
-    const a = gpu ? await gpu.requestAdapter({ powerPreference: 'high-performance' }) : null;
-    return !!a && a.info?.isFallbackAdapter !== true;
-  } catch {
-    return false;
+    if (!gpu) return 'WebGPU absent de ce navigateur';
+    const a = await gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (!a) return 'aucune carte graphique disponible pour WebGPU';
+    return a.info?.isFallbackAdapter === true ? 'carte graphique logicielle seulement (trop lente)' : '';
+  } catch (e) {
+    return `WebGPU en erreur : ${message(e)}`;
   }
 }
 
@@ -38,8 +51,11 @@ async function carteGraphique(): Promise<boolean> {
 export function chargerGemmaNavigateur(): Promise<boolean> {
   if (chargement) return chargement;
   chargement = (async () => {
-    if (typeof window === 'undefined' || !(await carteGraphique())) { etat = 'indisponible'; return false; }
-    etat = 'chargement';
+    if (typeof window === 'undefined') { etat = 'indisponible'; return false; }
+    const sansCarte = await carteGraphique();
+    if (sansCarte) { changer('indisponible', sansCarte); console.warn(`[SavoirIA] Gemma dans Chrome : ${sansCarte}`); return false; }
+    changer('chargement', '');
+    const echecs: string[] = [];
     try {
       const lib = await import('@litert-lm/core');
       await lib.loadLiteRtLm(`${BASE_GEMMA_NAVIGATEUR}/wasm/`);
@@ -51,16 +67,18 @@ export function chargerGemmaNavigateur(): Promise<boolean> {
             mainExecutorSettings: { maxNumTokens: CONTEXTE_GEMMA_NAVIGATEUR },
           });
           modele = m.nom;
-          etat = 'pret';
+          changer('pret', echecs.join(' ; '));
           return true;
         } catch (e) {
+          echecs.push(`${m.nom} ne se charge pas : ${message(e)}`);
           console.warn(`[SavoirIA] Gemma ${m.nom} ne se charge pas dans Chrome :`, e);
         }
       }
     } catch (e) {
+      echecs.push(`moteur de Chrome en erreur : ${message(e)}`);
       console.warn('[SavoirIA] Moteur Gemma de Chrome indisponible :', e);
     }
-    etat = 'indisponible';
+    changer('indisponible', echecs.join(' ; '));
     return false;
   })();
   return chargement;
@@ -79,8 +97,8 @@ export async function gemmaNavigateurPret(attenteMs = 20_000): Promise<boolean> 
 }
 
 /** Abandon : Gemma ne servira plus dans cet onglet (Ollama prend le relais), et la mémoire est libérée. */
-function abandonner() {
-  etat = 'indisponible';
+function abandonner(pourquoi = 'réponse impossible dans Chrome') {
+  changer('indisponible', pourquoi);
   const m = moteur;
   moteur = null;
   m?.delete().catch(() => {});
@@ -170,7 +188,7 @@ export async function repondreGemmaNavigateur(p: PreparationGemma, signal?: Abor
     terminer();
     if (signal?.aborted) return null;
     console.warn('[SavoirIA] Gemma dans Chrome a échoué, Ollama prend le relais :', e);
-    abandonner();
+    abandonner(`réponse impossible dans Chrome : ${message(e)}`);
     return null;
   }
 }
