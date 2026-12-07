@@ -3,6 +3,7 @@
 // lire la page, dire la progression, répéter. Rien ne supprime, ne modifie ni n'affiche de donnée secrète.
 import { CS50_MODULES, numeroModule } from '@/config/course-modules';
 import { CLE_SUIVI } from '@/lib/suivi-action';
+import { naviguer } from '@/lib/navigation';
 import { NOMS_ACTIONS, reconnaitreCommande, reponseConfirmation, type ActionResponsable, type Commande } from '@/lib/commandes-vocales';
 
 export type ResultatCommande = {
@@ -26,7 +27,7 @@ const IA = 'ia-essentiels';
 /** Formation de la page ouverte : « L'essentiel de l'IA » ou, partout ailleurs, CS50x. */
 const coursCourant = () => (window.location.pathname.startsWith(`/formations/${IA}`) ? IA : window.location.pathname.startsWith('/formations/') && !/^\/formations\/?$/.test(window.location.pathname) ? 'autre' : 'cs50x');
 const semaineParlee = (n: string) => (n === 'bonus' ? 'bonus' : n.replace('½', ' et demie'));
-const aller = (adresse: string) => () => window.location.assign(adresse);
+const aller = (adresse: string) => () => naviguer(adresse); // sans recharger : Gemma reste chargé dans Chrome
 const page = (adresse: string): ResultatCommande => ({ apres: aller(adresse), changerDePage: true });
 
 /** La vidéo de la page : lecteur enregistré sur l'ordinateur, lecteur YouTube, ou bouton « Lancer la vidéo ». */

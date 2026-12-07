@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { MessageSquare, MessageCircle, KeyRound } from 'lucide-react';
 import { whatsappActif } from '@/lib/messaging/whatsapp-actif';
 
@@ -32,7 +33,7 @@ export default function TutorMessageCard({ compact = false }: { compact?: boolea
       </div>
 
       <ol className="text-xs text-muted-foreground space-y-1 list-decimal pl-4">
-        <li>Ajoutez votre numéro (avec l'indicatif du pays) dans <a href="/profile" className="text-primary font-semibold">Mon Profil</a>.</li>
+        <li>Ajoutez votre numéro (avec l'indicatif du pays) dans <Link href="/profile" className="text-primary font-semibold">Mon Profil</Link>.</li>
         {WA_JOIN && <li>La toute première fois, touchez <strong>« Activer »</strong> puis envoyez le message prérempli.</li>}
         <li>Touchez <strong>« Écrire à Socrate »</strong> et envoyez AIDE. Écrivez « SEMAINE 2 » pour choisir la semaine.</li>
       </ol>
