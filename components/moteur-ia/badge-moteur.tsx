@@ -39,7 +39,7 @@ function EtatGemmaChrome() {
 
 /**
  * Petit badge près du tuteur : mode choisi + moteur réellement utilisé au dernier tour
- * (ex. « Auto · Gemma e4b (Chrome) »). Sur l'ordinateur SavoirIA, il est cliquable : il ouvre le choix
+ * (ex. « Auto · Gemma e2b (Chrome) »). Sur l'ordinateur SavoirIA, il est cliquable : il ouvre le choix
  * Auto / Gemini / Gemma local, pour changer de moteur sans couper le Wi-Fi.
  */
 export default function BadgeMoteur({ className = '' }: { className?: string }) {

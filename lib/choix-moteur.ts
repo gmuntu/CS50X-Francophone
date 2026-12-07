@@ -3,9 +3,11 @@
 // SavoirIA, en cliquant le badge près de Socrate. Toutes les questions écrites et vocales à Socrate passent par
 // envoyerTuteur() : la même conversation est envoyée quel que soit le moteur.
 
-import { ENTETE_GEMMA_NAVIGATEUR, EVENEMENT_MOTEUR } from '@/lib/gemma-navigateur-config';
+import {
+  CLE_MODELE_GEMMA, ENTETE_GEMMA_NAVIGATEUR, EVENEMENT_MOTEUR, LIBELLES_MODELE_GEMMA, lireModeleGemma, type ModeleGemma,
+} from '@/lib/gemma-navigateur-config';
 
-export { EVENEMENT_MOTEUR };
+export { EVENEMENT_MOTEUR, LIBELLES_MODELE_GEMMA, lireModeleGemma, type ModeleGemma };
 
 export type ModeMoteur = 'auto' | 'gemini' | 'gemma';
 
@@ -29,6 +31,17 @@ export function ecrireMode(m: ModeMoteur) {
   if (m === 'gemma' && !GEMMA_POSSIBLE) return;
   try { localStorage.setItem(CLE_MOTEUR, m); } catch {}
   signaler();
+}
+
+/**
+ * « Gemma rapide » (E2B, défaut) ou « Gemma précis » (E4B) dans Chrome. Si un modèle est déjà chargé,
+ * Chrome le remplace par le modèle choisi (après la réponse en cours).
+ */
+export function ecrireModeleGemma(m: ModeleGemma) {
+  if (!GEMMA_POSSIBLE || lireModeleGemma() === m) return;
+  try { localStorage.setItem(CLE_MODELE_GEMMA, m); } catch {}
+  signaler();
+  import('@/lib/gemma-navigateur').then((g) => g.changerModeleGemmaNavigateur()).catch(() => {});
 }
 
 let dernierMoteur: string | null = null;

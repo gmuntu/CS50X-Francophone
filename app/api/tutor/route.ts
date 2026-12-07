@@ -9,7 +9,7 @@ import { depasse } from '@/lib/quota';
 import { resumeCarnet } from '@/lib/carnet';
 import { bornerMessages, lireJsonBorne, parametresPropres, preparerTuteur, type ParametresTuteur } from '@/lib/tuteur-consigne';
 import {
-  CONSIGNE_GEMMA, ENTETE_GEMMA_NAVIGATEUR, ENTETE_MOTEUR, ENTETES_FLUX, JETONS_VOIX_GEMMA, fluxGemini, modeleGemma,
+  CONSIGNE_SANS_FLATTERIE, ENTETE_GEMMA_NAVIGATEUR, ENTETE_MOTEUR, ENTETES_FLUX, JETONS_VOIX_GEMMA, fluxGemini, modeleGemma,
   moteurValide, versContenus, type MessageTuteur, type Moteur, type PreparationGemma,
 } from '@/lib/gemini-tuteur';
 import { DELAI_GEMINI_FORCE_MS, echecRecent, relaisIAPossible, relaisTuteur } from '@/lib/relais-poste-ia';
@@ -60,10 +60,9 @@ async function repondreAvecMoteur({ moteur, systeme, messages, modeleTexte, voix
   // Gemma sur cet ordinateur : dans Chrome (carte graphique) si le navigateur l'a chargé, sinon Ollama
   // (lib/local-ai.ts détourne l'appel « Gemini » vers Ollama). Réponse vocale : 2 à 3 phrases, donc peu de jetons.
   const gemma = async () => {
-    const systemeGemma = systeme + CONSIGNE_GEMMA;
     if (navigateur) {
       const preparation: PreparationGemma = {
-        systeme: systemeGemma,
+        systeme,
         messages: versContenus(messages).map((c) => ({ role: c.role === 'model' ? 'assistant' : 'user', content: c.parts[0].text })),
         maxTokens: voix ? JETONS_VOIX_GEMMA : 2048,
       };
@@ -75,7 +74,7 @@ async function repondreAvecMoteur({ moteur, systeme, messages, modeleTexte, voix
     if (!interceptionLocale()) return jsonErreur("L'IA de cet ordinateur (Gemma) n'est pas démarrée.", 503);
     try {
       return await fluxGemini({
-        systeme: systemeGemma, messages, modele: modeleTexte, cle: 'local',
+        systeme, messages, modele: modeleTexte, cle: 'local',
         maxTokens: voix ? JETONS_VOIX_GEMMA : 2048,
         entetes: { [ENTETE_MOTEUR]: modeleGemma() },
       });
@@ -134,7 +133,10 @@ export async function POST(request: NextRequest) {
 
     // Carnet de l'élève (progression, quiz, ses notes) : 5 lignes au plus, relues à chaque échange.
     const carnet = await resumeCarnet(String((session.user as any).id ?? ''));
-    const { systeme, messages, modeleTexte } = await preparerTuteur(body, messagesBruts, { carnet });
+    const prepare = await preparerTuteur(body, messagesBruts, { carnet });
+    const { messages, modeleTexte } = prepare;
+    // Quel que soit le moteur (Gemini, Gemma dans Chrome, Ollama) : Socrate ne flatte pas la question.
+    const systeme = prepare.systeme + CONSIGNE_SANS_FLATTERIE;
 
     const geminiKey = process.env.GEMINI_API_KEY || process.env.EMINI_API_KEY;
     const abacusKey = process.env.ABACUSAI_API_KEY;

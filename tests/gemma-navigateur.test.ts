@@ -1,5 +1,5 @@
 // Gemma dans Chrome (LiteRT-LM Web, WebGPU) sur l'ordinateur SavoirIA : la route prépare la consigne,
-// Chrome répond ; E4B puis E2B puis Ollama en secours ; fichiers des modèles servis seulement sur le poste.
+// Chrome répond ; E2B par défaut (E4B si « Gemma précis », puis E2B), puis Ollama en secours ; fichiers des modèles servis seulement sur le poste.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,7 @@ vi.mock('@/lib/carnet', () => ({ resumeCarnet: async () => '' }));
 
 import { POST as tuteur } from '@/app/api/tutor/route';
 import { GET as fichierGemma } from '@/app/api/gemma-navigateur/[dossier]/[fichier]/route';
-import { CONSIGNE_GEMMA, type PreparationGemma } from '@/lib/gemini-tuteur';
+import { CONSIGNE_SANS_FLATTERIE, type PreparationGemma } from '@/lib/gemini-tuteur';
 
 const enc = new TextEncoder();
 const historique = [
@@ -59,7 +59,7 @@ describe('/api/tutor avec Gemma dans Chrome', () => {
     expect(r.headers.get('X-Savoiria-Gemma-Navigateur')).toBe('1');
     const p = await r.json();
     expect(p.systeme).toContain('CONSIGNES DU TUTEUR');
-    expect(p.systeme).toContain(CONSIGNE_GEMMA.trim());
+    expect(p.systeme).toContain(CONSIGNE_SANS_FLATTERIE.trim());
     expect(p.messages).toEqual(historique);
     expect(p.maxTokens).toBe(2048);
     expect(appels).toHaveLength(0);
@@ -88,13 +88,20 @@ describe('/api/tutor avec Gemma dans Chrome', () => {
 });
 
 describe('Site en ligne', () => {
-  it('Auto + navigateur : Gemini comme d’habitude, la consigne Gemma n’est pas ajoutée', async () => {
+  it('Auto + navigateur : Gemini comme d’habitude, avec la consigne « pas de flatterie »', async () => {
     vi.stubEnv('GEMINI_API_KEY', 'cle');
     reseau();
     const r = await demande({ moteur: 'auto', navigateur: true });
     expect(r.headers.get('X-Savoiria-Gemma-Navigateur')).toBeNull();
     expect(r.headers.get('X-Savoiria-Moteur')).toBe('gemini');
-    expect(JSON.parse(String(appels[0].init?.body)).systemInstruction.parts[0].text).not.toContain('excellente question');
+    expect(JSON.parse(String(appels[0].init?.body)).systemInstruction.parts[0].text).toContain(CONSIGNE_SANS_FLATTERIE.trim());
+  });
+
+  it('chemin historique (sans choix de moteur) : Gemini reçoit aussi la consigne', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'cle');
+    reseau();
+    await demande({});
+    expect(JSON.parse(String(appels[0].init?.body)).systemInstruction.parts[0].text).toContain(CONSIGNE_SANS_FLATTERIE.trim());
   });
 });
 
@@ -128,7 +135,7 @@ describe('/api/gemma-navigateur : modèles et moteur servis par le poste', () =>
   });
 });
 
-// ---- Côté navigateur : chargement E4B -> E2B, réponse au format du site, secours Ollama ----
+// ---- Côté navigateur : E2B par défaut, E4B au choix, réponse au format du site, secours Ollama ----
 
 type FauxMoteur = { createConversation: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
 function fauxLiteRt({ echecs = [] as string[], morceaux = ['Une boucle ', 'répète.'], echecGeneration = false } = {}) {
@@ -178,8 +185,15 @@ const preparation = { systeme: 'CONSIGNE', messages: historique as PreparationGe
 const lireFlux = async (r: Response) => (await r.text()).split('\n').filter((l) => l.startsWith('data: ') && !l.includes('[DONE]'))
   .map((l) => JSON.parse(l.slice(6)).choices[0].delta.content).join('');
 
+/** Réglages gardés dans le navigateur (localStorage), modifiables pendant le test. */
+function stockage(valeurs: Record<string, string> = {}) {
+  vi.stubGlobal('localStorage', { getItem: (k: string) => valeurs[k] ?? null, setItem: (k: string, v: string) => { valeurs[k] = v; } });
+  return valeurs;
+}
+const PRECIS = { 'savoiria-gemma-modele': 'e4b' };
+
 describe('lib/gemma-navigateur', () => {
-  it('E4B d’abord, en FP32, depuis l’ordinateur ; chargé une seule fois', async () => {
+  it('E2B par défaut (« Gemma rapide »), en FP32, depuis l’ordinateur ; chargé une seule fois', async () => {
     const { creations } = fauxLiteRt();
     navigateurAvecGpu();
     const gn = await import('@/lib/gemma-navigateur');
@@ -187,14 +201,72 @@ describe('lib/gemma-navigateur', () => {
     expect(await gn.gemmaNavigateurPret()).toBe(true);
     await gn.chargerGemmaNavigateur();
     expect(creations).toHaveLength(1);
-    expect(creations[0].model).toBe('/api/gemma-navigateur/modeles/gemma-4-E4B-it-web.litertlm');
+    expect(creations[0].model).toBe('/api/gemma-navigateur/modeles/gemma-4-E2B-it-web.litertlm');
+    expect(creations[0].activationDataType).toBe(0);
+    expect(gn.modeleGemmaNavigateur()).toBe('gemma4:e2b');
+  });
+
+  it('« Gemma rapide » : E2B ne se charge pas -> indisponible, sans essayer E4B (Ollama répondra)', async () => {
+    const { creations } = fauxLiteRt({ echecs: ['E2B'] });
+    navigateurAvecGpu();
+    const gn = await import('@/lib/gemma-navigateur');
+    expect(await gn.gemmaNavigateurPret()).toBe(false);
+    expect(creations.map((c) => c.model.split('/').pop())).toEqual(['gemma-4-E2B-it-web.litertlm']);
+  });
+
+  it('« Gemma précis » : E4B en FP32', async () => {
+    const { creations } = fauxLiteRt();
+    navigateurAvecGpu();
+    stockage({ ...PRECIS });
+    const gn = await import('@/lib/gemma-navigateur');
+    expect(await gn.gemmaNavigateurPret()).toBe(true);
+    expect(creations.map((c) => c.model.split('/').pop())).toEqual(['gemma-4-E4B-it-web.litertlm']);
     expect(creations[0].activationDataType).toBe(0);
     expect(gn.modeleGemmaNavigateur()).toBe('gemma4:e4b');
   });
 
-  it('E4B ne se charge pas : E2B', async () => {
+  it('changer rapide <-> précis : l’ancien modèle est libéré, le nouveau chargé ; rien si déjà le bon', async () => {
+    const { creations } = fauxLiteRt();
+    navigateurAvecGpu();
+    const reglages = stockage();
+    const gn = await import('@/lib/gemma-navigateur');
+    expect(await gn.changerModeleGemmaNavigateur()).toBe(false); // rien encore chargé : rien à faire
+    expect(creations).toHaveLength(0);
+    await gn.chargerGemmaNavigateur();
+    const { Engine } = await import('@litert-lm/core');
+    const e2b = await (Engine.create as any).mock.results[0].value;
+    Object.assign(reglages, PRECIS);
+    expect(await gn.changerModeleGemmaNavigateur()).toBe(true);
+    expect(e2b.delete).toHaveBeenCalled();
+    expect(gn.modeleGemmaNavigateur()).toBe('gemma4:e4b');
+    expect(await gn.gemmaNavigateurPret(0)).toBe(true);
+    expect(await gn.changerModeleGemmaNavigateur()).toBe(true);
+    expect(creations).toHaveLength(2);
+  });
+
+  it('changement pendant une réponse : on attend la fin de la réponse avant de libérer le modèle', async () => {
+    fauxLiteRt();
+    navigateurAvecGpu();
+    const reglages = stockage();
+    const gn = await import('@/lib/gemma-navigateur');
+    await gn.chargerGemmaNavigateur();
+    const { Engine } = await import('@litert-lm/core');
+    const e2b = await (Engine.create as any).mock.results[0].value;
+    const fait = await gn.repondreGemmaNavigateur(preparation);
+    Object.assign(reglages, PRECIS);
+    const bascule = gn.changerModeleGemmaNavigateur();
+    await new Promise((ok) => setTimeout(ok, 10));
+    expect(e2b.delete).not.toHaveBeenCalled();
+    expect(await lireFlux(fait!.reponse)).toBe('Une boucle répète.');
+    expect(await bascule).toBe(true);
+    expect(e2b.delete).toHaveBeenCalled();
+    expect(gn.modeleGemmaNavigateur()).toBe('gemma4:e4b');
+  });
+
+  it('« Gemma précis » : E4B ne se charge pas -> E2B', async () => {
     const { creations } = fauxLiteRt({ echecs: ['E4B'] });
     navigateurAvecGpu();
+    stockage({ ...PRECIS });
     const gn = await import('@/lib/gemma-navigateur');
     expect(await gn.gemmaNavigateurPret()).toBe(true);
     expect(creations.map((c) => c.model.split('/').pop())).toEqual(['gemma-4-E4B-it-web.litertlm', 'gemma-4-E2B-it-web.litertlm']);
@@ -232,7 +304,7 @@ describe('lib/gemma-navigateur', () => {
     const gn = await import('@/lib/gemma-navigateur');
     await gn.chargerGemmaNavigateur();
     const fait = await gn.repondreGemmaNavigateur(preparation);
-    expect(fait?.moteur).toBe('gemma4:e4b (Chrome)');
+    expect(fait?.moteur).toBe('gemma4:e2b (Chrome)');
     expect(await lireFlux(fait!.reponse)).toBe('Une boucle répète.');
     const conv = conversations[0];
     expect(conv.config.preface.messages).toEqual([{ role: 'system', content: 'CONSIGNE' }, ...historique.slice(0, 2)]);
@@ -271,7 +343,7 @@ describe('envoyerTuteur (lib/choix-moteur) sur le poste', () => {
     const r = await cm.envoyerTuteur({ messages: historique });
     expect(corps[0].navigateur).toBe(true);
     expect(await lireFlux(r)).toBe('Une boucle répète.');
-    expect(cm.libelleMoteur(cm.lireDernierMoteur())).toBe('Gemma e4b (Chrome)');
+    expect(cm.libelleMoteur(cm.lireDernierMoteur())).toBe('Gemma e2b (Chrome)');
   });
 
   it('Gemma de Chrome échoue : la même question repart vers Ollama', async () => {
@@ -374,7 +446,7 @@ describe('Badge et choix du moteur sans couper le Wi-Fi', () => {
     const r = await cm.envoyerTuteur({ messages: historique });
     expect(corps[0]).toMatchObject({ moteur: 'auto', horsLigne: true, navigateur: true });
     expect(await lireFlux(r)).toBe('Une boucle répète.');
-    expect(cm.libelleMoteur(cm.lireDernierMoteur())).toBe('Gemma e4b (Chrome)');
+    expect(cm.libelleMoteur(cm.lireDernierMoteur())).toBe('Gemma e2b (Chrome)');
   });
 
   it('Auto avec Internet : pas d’attente (Gemini répond)', async () => {
@@ -392,9 +464,28 @@ describe('Badge et choix du moteur sans couper le Wi-Fi', () => {
     expect(corps[0].navigateur).toBeUndefined();
   });
 
+  it('choisir « Gemma précis » dans le sélecteur : gardé dans le navigateur, Chrome passe à E4B', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SAVOIRIA_LOCAL', '1');
+    fauxLiteRt();
+    navigateurAvecGpu();
+    vi.stubGlobal('window', { dispatchEvent: () => true });
+    const reglages = stockage();
+    const cm = await import('@/lib/choix-moteur');
+    const gn = await import('@/lib/gemma-navigateur');
+    expect(cm.lireModeleGemma()).toBe('e2b');
+    await gn.chargerGemmaNavigateur();
+    cm.ecrireModeleGemma('e4b');
+    expect(reglages['savoiria-gemma-modele']).toBe('e4b');
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect(gn.modeleGemmaNavigateur()).toBe('gemma4:e4b');
+    const { readFile } = await import('node:fs/promises');
+    expect(await readFile('components/moteur-ia/choix-moteur.tsx', 'utf8')).toContain("mode !== 'gemini' && <ChoixModeleGemma />");
+  });
+
   it('la raison est gardée : E4B refusé, pas de carte graphique', async () => {
     fauxLiteRt({ echecs: ['E4B'] });
     navigateurAvecGpu();
+    stockage({ ...PRECIS });
     let gn = await import('@/lib/gemma-navigateur');
     expect(await gn.chargerGemmaNavigateur()).toBe(true);
     expect(gn.modeleGemmaNavigateur()).toBe('gemma4:e2b');
