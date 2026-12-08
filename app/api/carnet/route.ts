@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { auth } from '@/auth';
-import { ajouterNote, oublierDerniere, oublierTout, phraseCarnet, resumeCarnet } from '@/lib/carnet';
+import { ajouterNote, donneeSensible, nettoyerNote, oublierDerniere, oublierTout, phraseCarnet, REFUS_SENSIBLE, resumeCarnet } from '@/lib/carnet';
 
 /**
  * Carnet de Socrate de l'élève connecté (le sien seulement, jamais celui d'un autre).
@@ -24,6 +24,8 @@ export async function POST(request: Request) {
   const corps = await request.json().catch(() => null) as { action?: unknown; texte?: unknown } | null;
   switch (corps?.action) {
     case 'ajouter': {
+      // Santé, religion, politique, famille, argent, coordonnées… : Socrate refuse poliment de le retenir.
+      if (donneeSensible(nettoyerNote(corps.texte))) return Response.json({ phrase: REFUS_SENSIBLE, refuse: true });
       const note = await ajouterNote(userId, corps.texte);
       return note
         ? Response.json({ phrase: `C'est noté : ${note.texte}.` })

@@ -7,9 +7,9 @@ import { prisma } from '@/lib/prisma';
 import { CS50_PROGRAMME, numeroModule } from '@/config/course-modules';
 import { IA_SLUG, IA_WEEKS } from '@/lib/courses/ia-essentiels';
 import { passedWeeks } from '@/lib/courses/progress';
-import { RESUME_MAX } from '@/lib/carnet-texte';
+import { donneeSensible, RESUME_MAX } from '@/lib/carnet-texte';
 
-export { blocCarnet, RESUME_MAX } from '@/lib/carnet-texte';
+export { blocCarnet, donneeSensible, REFUS_SENSIBLE, RESUME_MAX } from '@/lib/carnet-texte';
 
 export type Note = { texte: string; date: string };
 
@@ -25,14 +25,14 @@ export function nettoyerNote(texte: unknown): string {
     .slice(0, NOTE_MAX);
 }
 
-/** Liste de notes valide (données venant de la base, d'un poste ou du site). */
+/** Liste de notes valide (données venant de la base, d'un poste ou du site). Une note sensible est écartée. */
 export function notesValides(brut: unknown): Note[] {
   if (!Array.isArray(brut)) return [];
   const out: Note[] = [];
   for (const n of brut) {
     const texte = nettoyerNote((n as any)?.texte);
     const d = new Date(String((n as any)?.date ?? ''));
-    if (texte) out.push({ texte, date: Number.isNaN(d.getTime()) ? new Date(0).toISOString() : d.toISOString() });
+    if (texte && !donneeSensible(texte)) out.push({ texte, date: Number.isNaN(d.getTime()) ? new Date(0).toISOString() : d.toISOString() });
   }
   return out.slice(-NOTES_MAX);
 }
@@ -47,10 +47,10 @@ async function ecrireNotes(userId: string, notes: Note[]) {
   await prisma.carnetEleve.upsert({ where: { userId }, update: data, create: { userId, ...data } });
 }
 
-/** « Retiens que… » : ajoute une note (la plus ancienne part au-delà de 20). */
+/** « Retiens que… » : ajoute une note (la plus ancienne part au-delà de 20). Rien si elle est vide ou sensible. */
 export async function ajouterNote(userId: string, texte: unknown): Promise<Note | null> {
   const t = nettoyerNote(texte);
-  if (!t) return null;
+  if (!t || donneeSensible(t)) return null;
   const note = { texte: t, date: new Date().toISOString() };
   await ecrireNotes(userId, [...(await lireNotes(userId)), note]);
   return note;
