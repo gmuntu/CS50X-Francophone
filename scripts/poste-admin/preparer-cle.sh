@@ -14,6 +14,8 @@ DEST="${1:-$HOME/SAVOIRIA-cle}"
 PRIVEE="$HOME/.savoiria-signature/cle-privee.pem"
 SITE=/opt/savoiria/site
 MODELES=/usr/share/ollama/.ollama/models
+# Modèles de Gemma dans Chrome (.litertlm), là où le site les sert (/api/gemma-navigateur).
+DOSSIER_MODELES_CHROME=/opt/savoiria/modeles
 [ -f "$PRIVEE" ] || { echo "Clé de signature absente ($PRIVEE)."; exit 1; }
 mkdir -p "$DEST/videos"
 
@@ -25,6 +27,15 @@ VERSION="$(sudo -u savoiria git -C "$SITE" describe --tags --always 2>/dev/null 
 
 echo "==> Vidéos"
 for F in /opt/savoiria/videos/*; do B=$(basename -- "$F"); [ -f "$DEST/videos/$B" ] && [ "$(stat -c %s -- "$F")" = "$(stat -c %s -- "$DEST/videos/$B")" ] || cp -- "$F" "$DEST/videos/$B"; done
+
+echo "==> Gemma pour Chrome (E2B et E4B, chacun moins de 3,9 Go)"
+# Les deux, toujours (les mêmes noms que lib/gemma-navigateur-config.ts et installer-hors-ligne.sh).
+mkdir -p "$DEST/gemma-chrome"
+for B in gemma-4-E2B-it-web.litertlm gemma-4-E4B-it-web.litertlm; do
+  F="$DOSSIER_MODELES_CHROME/$B"
+  [ -f "$F" ] && [ ! -L "$F" ] || { echo "ERREUR : $F manque (Gemma pour Chrome)."; exit 1; }
+  [ -f "$DEST/gemma-chrome/$B" ] && [ "$(stat -c %s -- "$F")" = "$(stat -c %s -- "$DEST/gemma-chrome/$B")" ] || cp -- "$F" "$DEST/gemma-chrome/$B"
+done
 
 echo "==> Gemma e2b (en morceaux de 3,9 Go)"
 if ! ls "$DEST"/gemma4-e2b.tar.part* >/dev/null 2>&1; then
@@ -68,7 +79,7 @@ Pour un ordinateur Ubuntu ou Chromebook où SavoirIA est déjà installé. Aucun
 À la voix (responsable informatique connecté) : « installe la mise à jour depuis la clé USB ».
 Ou dans un Terminal :   sudo bash /media/$USER/SAVOIRIA/installer-hors-ligne.sh
 
-Contenu : application SavoirIA, vidéos des cours, Gemma e2b, voix complètes (programme, Python 3.12
+Contenu : application SavoirIA, vidéos des cours, Gemma e2b (Ollama), Gemma E2B et E4B pour Chrome, voix complètes (programme, Python 3.12
 et paquets), Whisper.
 Gardé sur l'ordinateur : base de données, comptes, configuration (.env), clé de poste.
 Aucune clé secrète ni aucun mot de passe sur cette clé.

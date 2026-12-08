@@ -3,7 +3,8 @@
 #  SavoirIA — mise à jour HORS LIGNE depuis la clé USB
 #
 #  Pour un ordinateur Ubuntu ou Chromebook où SavoirIA est DÉJÀ installé (savoiria-local.sh).
-#  Apporte sans Internet : l'application (déjà construite), les 52 vidéos, Gemma e2b,
+#  Apporte sans Internet : l'application (déjà construite), les 52 vidéos, Gemma e2b (Ollama),
+#  Gemma E2B et E4B pour Chrome (dans /opt/savoiria/modeles),
 #  les voix complètes (Javert/Estelle, Piper, Whisper) avec leur programme : Python 3.12 et ses paquets.
 #
 #  Utilisation :   sudo bash /media/$USER/SAVOIRIA/installer-hors-ligne.sh
@@ -69,7 +70,7 @@ N=0; for F in "$CLE"/videos/*; do B=$(basename -- "$F"); if [ ! -f "$DOSSIER/vid
 chown -R savoiria:savoiria "$DOSSIER/videos"; chmod -R a+rX "$DOSSIER/videos"
 echo "   $N fichier(s) copié(s), $(ls "$DOSSIER"/videos/*.mp4 | wc -l) vidéos sur l'ordinateur"
 
-etape "5/7  Gemma e2b (cerveau de Socrate)"
+etape "5/7  Gemma (cerveau de Socrate) : Ollama, puis Chrome"
 install -d "$MODELES"
 # Déjà le même Gemma sur l'ordinateur (même fiche, tous les fichiers présents, de la bonne taille) : rien à recopier.
 # La fiche est le premier fichier de l'archive : quelques Mo de la clé suffisent pour la lire.
@@ -103,6 +104,35 @@ systemctl daemon-reload; systemctl restart ollama; sleep 3
 OK_GEMMA=0
 for _ in $(seq 1 30); do curl -fs http://127.0.0.1:11434/api/tags 2>/dev/null | grep -q '"gemma4:e2b"' && { OK_GEMMA=1; break; }; sleep 2; done
 [ "$OK_GEMMA" = 1 ] && echo "   [OK] gemma4:e2b" || { echo "   [ERREUR] Gemma n'apparaît pas dans Ollama"; exit 1; }
+# Gemma dans Chrome (carte graphique) : E2B et E4B, servis au navigateur par le site depuis $DOSSIER/modeles.
+# Déjà présents à la bonne taille : rien à recopier. Clé ancienne sans ces modèles : Ollama répond seul, comme avant.
+# Sécurité : seulement les deux noms connus (lib/gemma-navigateur-config.ts), seulement s'ils sont dans la liste
+# d'empreintes vérifiée (un fichier ajouté sur la clé n'y est pas), jamais un lien (il pourrait viser un secret).
+GEMMA_CHROME="gemma-4-E2B-it-web.litertlm gemma-4-E4B-it-web.litertlm"
+dans_liste() { awk -v p="gemma-chrome/$1" '$2 == p { t = 1 } END { exit !t }' "$SOMMES"; }
+MC="$DOSSIER/modeles"
+COPIES=""
+# Dossier qui n'appartenait pas à root (créé à la main ?) : on ne se fie pas à ce qu'il contient, tout est recopié.
+SUR=1
+if [ -L "$MC" ] || { [ -e "$MC" ] && [ ! -d "$MC" ]; }; then SUR=0; rm -f -- "$MC"
+# Pas à root, ou d'autres comptes peuvent y écrire (groupe ou tout le monde) : pas sûr.
+elif [ -d "$MC" ] && { [ "$(stat -c %u -- "$MC")" != 0 ] || [ $(( 0$(stat -c %a -- "$MC") & 022 )) != 0 ]; }; then SUR=0; fi
+for B in $GEMMA_CHROME; do
+  F="$CLE/gemma-chrome/$B"
+  [ -e "$F" ] || [ -L "$F" ] || continue
+  { [ -f "$F" ] && [ ! -L "$F" ] && dans_liste "$B"; } \
+    || { echo "   [ERREUR] gemma-chrome/$B n'est pas un fichier signé de la clé : clé refusée."; exit 1; }
+  # Le dossier appartient toujours à root : le compte du site ne peut rien y déposer.
+  install -d "$MC"; chown root:root "$MC"; chmod 755 "$MC"
+  if [ "$SUR" = 0 ] || [ -L "$MC/$B" ] || [ ! -f "$MC/$B" ] || [ "$(stat -c %s -- "$F")" != "$(stat -c %s -- "$MC/$B")" ]; then
+    rm -f -- "$MC/$B.neuf"
+    cp -- "$F" "$MC/$B.neuf" && mv -fT -- "$MC/$B.neuf" "$MC/$B" \
+      || { rm -f -- "$MC/$B.neuf"; echo "   [ERREUR] Copie de $B interrompue (clé débranchée ou ordinateur en veille ?)"; exit 1; }
+  fi
+  [ -f "$MC/$B" ] && [ ! -L "$MC/$B" ] && chown root:root -- "$MC/$B" && chmod 644 -- "$MC/$B"
+  COPIES="$COPIES $B"
+done
+if [ -n "$COPIES" ]; then echo "   [OK] Gemma pour Chrome :$COPIES"; fi
 
 etape "6/7  Voix (Javert, Estelle, Piper) et oreilles (Whisper)"
 TMP=$(mktemp -d); tar -C "$TMP" -xzf "$CLE/voix.tar.gz"
