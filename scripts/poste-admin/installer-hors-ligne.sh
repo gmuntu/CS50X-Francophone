@@ -112,6 +112,10 @@ GEMMA_CHROME="gemma-4-E2B-it-web.litertlm gemma-4-E4B-it-web.litertlm"
 dans_liste() { awk -v p="gemma-chrome/$1" '$2 == p { t = 1 } END { exit !t }' "$SOMMES"; }
 MC="$DOSSIER/modeles"
 COPIES=""
+# Dossier qui n'appartenait pas à root (créé à la main ?) : on ne se fie pas à ce qu'il contient, tout est recopié.
+SUR=1
+if [ -L "$MC" ]; then SUR=0; rm -f -- "$MC"
+elif [ -e "$MC" ] && { [ ! -d "$MC" ] || [ "$(stat -c %u -- "$MC")" != 0 ]; }; then SUR=0; fi
 for B in $GEMMA_CHROME; do
   F="$CLE/gemma-chrome/$B"
   [ -e "$F" ] || [ -L "$F" ] || continue
@@ -119,7 +123,7 @@ for B in $GEMMA_CHROME; do
     || { echo "   [ERREUR] gemma-chrome/$B n'est pas un fichier signé de la clé : clé refusée."; exit 1; }
   # Le dossier appartient toujours à root : le compte du site ne peut rien y déposer.
   install -d "$MC"; chown root:root "$MC"; chmod 755 "$MC"
-  if [ -L "$MC/$B" ] || [ ! -f "$MC/$B" ] || [ "$(stat -c %s -- "$F")" != "$(stat -c %s -- "$MC/$B")" ]; then
+  if [ "$SUR" = 0 ] || [ -L "$MC/$B" ] || [ ! -f "$MC/$B" ] || [ "$(stat -c %s -- "$F")" != "$(stat -c %s -- "$MC/$B")" ]; then
     rm -f -- "$MC/$B.neuf"
     cp -- "$F" "$MC/$B.neuf" && mv -fT -- "$MC/$B.neuf" "$MC/$B" \
       || { rm -f -- "$MC/$B.neuf"; echo "   [ERREUR] Copie de $B interrompue (clé débranchée ou ordinateur en veille ?)"; exit 1; }
