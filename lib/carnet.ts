@@ -9,47 +9,12 @@ import { prisma } from '@/lib/prisma';
 import { CS50_PROGRAMME, numeroModule } from '@/config/course-modules';
 import { IA_SLUG, IA_WEEKS } from '@/lib/courses/ia-essentiels';
 import { passedWeeks } from '@/lib/courses/progress';
-import { donneeSensible, lireRemarque, REMARQUE_MAX, RESUME_MAX } from '@/lib/carnet-texte';
+import { bornerNotes as borner, donneeSensible, lireRemarque, nettoyerNote, notesValides, RESUME_MAX, type Note } from '@/lib/carnet-texte';
 
-export { blocCarnet, CONSIGNE_REMARQUE, donneeSensible, lireRemarque, REFUS_SENSIBLE, RESUME_MAX, texteRemarque } from '@/lib/carnet-texte';
-
-/** origine : 'eleve' (dictée par l'élève) ou 'socrate' (remarquée par Socrate). */
-export type Note = { texte: string; date: string; origine: 'eleve' | 'socrate' };
-
-export const NOTES_MAX = 20;
-export const REMARQUES_MAX = 10;
-export const NOTE_MAX = 200;
-
-/** Texte d'une note : une ligne, sans caractères de contrôle, 200 caractères au plus. */
-export function nettoyerNote(texte: unknown): string {
-  return String(texte ?? '')
-    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, NOTE_MAX);
-}
-
-/** Liste de notes valide (données venant de la base, d'un poste ou du site). Une note sensible est écartée. */
-export function notesValides(brut: unknown): Note[] {
-  if (!Array.isArray(brut)) return [];
-  const out: Note[] = [];
-  for (const n of brut) {
-    const texte = nettoyerNote((n as any)?.texte);
-    const d = new Date(String((n as any)?.date ?? ''));
-    const origine = (n as any)?.origine === 'socrate' ? 'socrate' : 'eleve';
-    if (texte && !donneeSensible(texte)) out.push({ texte: origine === 'socrate' ? texte.slice(0, REMARQUE_MAX) : texte, date: Number.isNaN(d.getTime()) ? new Date(0).toISOString() : d.toISOString(), origine });
-  }
-  return borner(out);
-}
-
-/** Garde les 20 notes de l'élève et les 10 remarques de Socrate les plus récentes, dans leur ordre. */
-function borner(notes: Note[]): Note[] {
-  const garder = new Set([
-    ...notes.filter((n) => n.origine === 'eleve').slice(-NOTES_MAX),
-    ...notes.filter((n) => n.origine === 'socrate').slice(-REMARQUES_MAX),
-  ]);
-  return notes.filter((n) => garder.has(n));
-}
+export {
+  blocCarnet, CONSIGNE_REMARQUE, donneeSensible, lireRemarque, nettoyerNote, NOTE_MAX, NOTES_MAX, notesValides, REFUS_SENSIBLE, REMARQUES_MAX,
+  RESUME_MAX, texteRemarque, type Note,
+} from '@/lib/carnet-texte';
 
 const pareil = (a: string, b: string) => {
   const p = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();

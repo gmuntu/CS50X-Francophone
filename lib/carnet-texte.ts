@@ -96,3 +96,43 @@ export function lireRemarque(sortie: unknown): string | null {
   const r = t.slice(0, REMARQUE_MAX);
   return donneeSensible(r) ? null : r;
 }
+
+// --- Notes du carnet : règles communes au site, à l'ordinateur d'école et à sa synchronisation ---
+
+/** origine : 'eleve' (dictée par l'élève) ou 'socrate' (remarquée par Socrate). */
+export type Note = { texte: string; date: string; origine: 'eleve' | 'socrate' };
+
+export const NOTES_MAX = 20;
+export const REMARQUES_MAX = 10;
+export const NOTE_MAX = 200;
+
+/** Texte d'une note : une ligne, sans caractères de contrôle, 200 caractères au plus. */
+export function nettoyerNote(texte: unknown): string {
+  return String(texte ?? '')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, NOTE_MAX);
+}
+
+/** Liste de notes valide (données venant de la base, d'un poste ou du site). Une note sensible est écartée. */
+export function notesValides(brut: unknown): Note[] {
+  if (!Array.isArray(brut)) return [];
+  const out: Note[] = [];
+  for (const n of brut) {
+    const texte = nettoyerNote((n as any)?.texte);
+    const d = new Date(String((n as any)?.date ?? ''));
+    const origine = (n as any)?.origine === 'socrate' ? 'socrate' : 'eleve';
+    if (texte && !donneeSensible(texte)) out.push({ texte: origine === 'socrate' ? texte.slice(0, REMARQUE_MAX) : texte, date: Number.isNaN(d.getTime()) ? new Date(0).toISOString() : d.toISOString(), origine });
+  }
+  return bornerNotes(out);
+}
+
+/** Garde les 20 notes de l'élève et les 10 remarques de Socrate les plus récentes, dans leur ordre. */
+export function bornerNotes(notes: Note[]): Note[] {
+  const garder = new Set([
+    ...notes.filter((n) => n.origine === 'eleve').slice(-NOTES_MAX),
+    ...notes.filter((n) => n.origine === 'socrate').slice(-REMARQUES_MAX),
+  ]);
+  return notes.filter((n) => garder.has(n));
+}
