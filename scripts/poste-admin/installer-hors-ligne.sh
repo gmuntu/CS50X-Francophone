@@ -114,8 +114,9 @@ MC="$DOSSIER/modeles"
 COPIES=""
 # Dossier qui n'appartenait pas à root (créé à la main ?) : on ne se fie pas à ce qu'il contient, tout est recopié.
 SUR=1
-if [ -L "$MC" ]; then SUR=0; rm -f -- "$MC"
-elif [ -e "$MC" ] && { [ ! -d "$MC" ] || [ "$(stat -c %u -- "$MC")" != 0 ]; }; then SUR=0; fi
+if [ -L "$MC" ] || { [ -e "$MC" ] && [ ! -d "$MC" ]; }; then SUR=0; rm -f -- "$MC"
+# Pas à root, ou d'autres comptes peuvent y écrire (groupe ou tout le monde) : pas sûr.
+elif [ -d "$MC" ] && { [ "$(stat -c %u -- "$MC")" != 0 ] || [ $(( 0$(stat -c %a -- "$MC") & 022 )) != 0 ]; }; then SUR=0; fi
 for B in $GEMMA_CHROME; do
   F="$CLE/gemma-chrome/$B"
   [ -e "$F" ] || [ -L "$F" ] || continue
