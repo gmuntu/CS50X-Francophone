@@ -19,6 +19,7 @@ import { enregistrementVersPcm16 as toPcm16 } from '@/lib/audio-pcm';
 import { sanitizeForVoice } from '@/lib/voix-texte';
 import { formulesLisibles } from '@/lib/formules';
 import { envoyerTuteur, messageErreurTuteur } from '@/lib/choix-moteur';
+import { signalerErreurSocrate } from '@/lib/journal-client';
 import BadgeMoteur from '@/components/moteur-ia/badge-moteur';
 import { executerCommande, reconnaitreIci } from '@/lib/commandes-navigateur';
 import AideCommandes from '@/components/responsable/aide-commandes';
@@ -570,8 +571,9 @@ export default function CourseAssistant({ moduleConfig, audioScripts, quizzes }:
         },
       );
       await file;
-    } catch {
-      setMessages([...historique, { role: 'assistant', content: "⚠️ Socrate ne répond pas sur cet ordinateur. Ferme puis rouvre SavoirIA." }]);
+    } catch (e) {
+      void signalerErreurSocrate('chat local', e);
+      setMessages([...historique, { role: 'assistant', content: "⚠️ Socrate ne répond pas sur cet ordinateur. Fermez puis rouvrez SavoirIA." }]);
     } finally {
       if (gen === speechGenRef.current) setSpeakingIdx(null);
       setLoading(false);

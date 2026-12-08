@@ -106,8 +106,9 @@ export async function demanderSocrateSite(
     body: JSON.stringify({ audio: corps.audio, format: 'pcm16' }),
     signal: corps.signal,
   });
-  const question = String((await stt.json().catch(() => ({})))?.transcript ?? '').trim();
-  if (!stt.ok) throw new Error('Reconnaissance vocale indisponible');
+  const reponseStt = await stt.json().catch(() => ({}));
+  const question = String(reponseStt?.transcript ?? '').trim();
+  if (!stt.ok) throw new Error(`Reconnaissance vocale indisponible (/api/stt HTTP ${stt.status} : ${String(reponseStt?.error ?? '').slice(0, 120)})`);
   surQuestion(question);
   if (!question) { surPhrase("Je n'ai pas bien entendu. Réessaie en parlant un peu plus près du micro.", ''); return; }
 
@@ -163,12 +164,13 @@ export async function demanderSocrateSite(
         ? `(Question posée à voix haute : réponds en 2 ou 3 phrases courtes, sans code ni liste.)\nContexte : ${contexte}\n\nQuestion : ${question}`
         : `(Question posée à voix haute : réponds en 2 ou 3 phrases courtes, sans code ni liste.)\n${question}` }],
     }, corps.signal);
+  let msg: string | null = null;
   if (!r.ok) {
     // Mode « Gemini » forcé sans Gemini : Socrate le dit à voix haute plutôt que de changer de moteur.
-    const msg = await messageErreurTuteur(r);
+    msg = await messageErreurTuteur(r);
     if (msg?.startsWith('Gemini indisponible')) { surPhrase(msg, await voixDe(msg)); return; }
   }
-  if (!r.ok || !r.body) throw new Error('Socrate indisponible');
+  if (!r.ok || !r.body) throw new Error(`Socrate indisponible (/api/tutor HTTP ${r.status}${msg ? ` : ${msg.slice(0, 120)}` : ''})`);
 
   const lecteur = r.body.getReader();
   const dec = new TextDecoder();

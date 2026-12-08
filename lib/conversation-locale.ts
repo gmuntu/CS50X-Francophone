@@ -6,6 +6,7 @@
 // Dans les deux cas, l'élève peut couper la parole à Socrate : il se tait et l'écoute.
 // Ce fichier ne s'exécute que dans le navigateur.
 import { pcm16VersWav, type ResultatTour } from '@/lib/socrate-local';
+import { signalerErreurSocrate } from '@/lib/journal-client';
 
 export type EtatConversation = 'idle' | 'listening' | 'thinking' | 'speaking';
 export type Tour = { role: 'user' | 'assistant'; content: string };
@@ -215,8 +216,11 @@ export function creerConversation(o: OptionsConversation) {
           if (audio) file = file.then(() => { if (monTour !== tour) return; passer('speaking'); void veiller(monTour); return jouer(audio, monTour).catch(() => {}); });
         }, signal);
       await file;
-    } catch {
-      if (monTour === tour) o.surReponse('Socrate ne répond pas sur cet ordinateur. Ferme puis rouvre SavoirIA.');
+    } catch (e) {
+      if (monTour === tour) {
+        void signalerErreurSocrate('voix', e);
+        o.surReponse('Socrate ne répond pas sur cet ordinateur. Fermez puis rouvrez SavoirIA.');
+      }
       reponse = '';
     }
     // Une commande (« ouvre la semaine 3 », « lis-moi cette page ») n'entre pas dans la mémoire de Socrate.
