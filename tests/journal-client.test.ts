@@ -35,15 +35,39 @@ describe('/api/journal-client', () => {
   it('poste : la cause est écrite sur une seule ligne, sans caractères de contrôle', async () => {
     vi.stubEnv('SAVOIRIA_LOCAL', '1');
     const r = await envoyer({
-      etape: 'voix', mode: 'auto', moteur: 'gemma4:e2b (Chrome)', gemma: 'pret gemma4:e2b', enLigne: true, page: '/agora',
-      erreur: 'TypeError: échec\n[navigateur] fausse ligne\u001b[31m',
+      etape: 'voix', mode: 'auto', moteur: 'gemma4:e2b (Chrome)', gemma: 'pret gemma4:e2b', enLigne: true,
+      page: '/attestation/8f3a21?x=1',
+      erreur: 'TypeError: échec\n[navigateur] fausse ligne\u001b[31m\u2028faux\u202e » · élève autre',
     });
     expect(r.status).toBe(204);
     expect(journal).toHaveLength(1);
     expect(journal[0]).toContain('étape voix');
     expect(journal[0]).toContain('Gemma Chrome pret gemma4:e2b');
-    expect(journal[0]).toContain('TypeError: échec');
-    expect(journal[0]).not.toMatch(/[\n\u001b]/);
+    expect(journal[0]).toContain('erreur « TypeError: échec');
+    expect(journal[0]).not.toMatch(/[\n\u001b\u2028\u202e]/);
+    // L'erreur ne peut pas fermer les guillemets elle-même.
+    expect(journal[0].match(/»/g)).toHaveLength(1);
+  });
+
+  it('données d’élève : un court code au lieu de l’identifiant, la page sans ses numéros', async () => {
+    vi.stubEnv('SAVOIRIA_LOCAL', '1');
+    await envoyer({ etape: 'voix', erreur: 'x', page: '/courses/cs50x/semaine/3/attestation/8f3a21' });
+    expect(journal[0]).not.toContain('eleve1');
+    expect(journal[0]).toMatch(/élève [0-9a-f]{8} /);
+    expect(journal[0]).toContain('page /courses/cs50x/semaine/…/attestation/… ');
+  });
+
+  it('la limite repart après une minute', async () => {
+    vi.stubEnv('SAVOIRIA_LOCAL', '1');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      for (let i = 0; i < 20; i++) await envoyer({ etape: 'voix', erreur: String(i) });
+      expect((await envoyer({ etape: 'voix', erreur: 'trop' })).status).toBe(429);
+      vi.setSystemTime(Date.now() + 61_000);
+      expect((await envoyer({ etape: 'voix', erreur: 'après' })).status).toBe(204);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('poste : 20 messages par minute au plus et par élève', async () => {
