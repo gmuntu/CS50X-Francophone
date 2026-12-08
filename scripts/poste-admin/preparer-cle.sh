@@ -29,10 +29,13 @@ echo "==> Vidéos"
 for F in /opt/savoiria/videos/*; do B=$(basename -- "$F"); [ -f "$DEST/videos/$B" ] && [ "$(stat -c %s -- "$F")" = "$(stat -c %s -- "$DEST/videos/$B")" ] || cp -- "$F" "$DEST/videos/$B"; done
 
 echo "==> Gemma pour Chrome (E2B et E4B, chacun moins de 3,9 Go)"
-GEMMA_CHROME="$DOSSIER_MODELES_CHROME"
-ls "$GEMMA_CHROME"/*.litertlm >/dev/null 2>&1 || { echo "ERREUR : aucun modèle Gemma pour Chrome dans $GEMMA_CHROME."; exit 1; }
+# Les deux, toujours (les mêmes noms que lib/gemma-navigateur-config.ts et installer-hors-ligne.sh).
 mkdir -p "$DEST/gemma-chrome"
-for F in "$GEMMA_CHROME"/*.litertlm; do B=$(basename -- "$F"); [ -f "$DEST/gemma-chrome/$B" ] && [ "$(stat -c %s -- "$F")" = "$(stat -c %s -- "$DEST/gemma-chrome/$B")" ] || cp -- "$F" "$DEST/gemma-chrome/$B"; done
+for B in gemma-4-E2B-it-web.litertlm gemma-4-E4B-it-web.litertlm; do
+  F="$DOSSIER_MODELES_CHROME/$B"
+  [ -f "$F" ] && [ ! -L "$F" ] || { echo "ERREUR : $F manque (Gemma pour Chrome)."; exit 1; }
+  [ -f "$DEST/gemma-chrome/$B" ] && [ "$(stat -c %s -- "$F")" = "$(stat -c %s -- "$DEST/gemma-chrome/$B")" ] || cp -- "$F" "$DEST/gemma-chrome/$B"
+done
 
 echo "==> Gemma e2b (en morceaux de 3,9 Go)"
 if ! ls "$DEST"/gemma4-e2b.tar.part* >/dev/null 2>&1; then

@@ -106,18 +106,28 @@ for _ in $(seq 1 30); do curl -fs http://127.0.0.1:11434/api/tags 2>/dev/null | 
 [ "$OK_GEMMA" = 1 ] && echo "   [OK] gemma4:e2b" || { echo "   [ERREUR] Gemma n'apparaît pas dans Ollama"; exit 1; }
 # Gemma dans Chrome (carte graphique) : E2B et E4B, servis au navigateur par le site depuis $DOSSIER/modeles.
 # Déjà présents à la bonne taille : rien à recopier. Clé ancienne sans ces modèles : Ollama répond seul, comme avant.
-if ls "$CLE"/gemma-chrome/*.litertlm >/dev/null 2>&1; then
-  install -d -m 755 "$DOSSIER/modeles"
-  for F in "$CLE"/gemma-chrome/*.litertlm; do
-    B=$(basename -- "$F")
-    if [ ! -f "$DOSSIER/modeles/$B" ] || [ "$(stat -c %s -- "$F")" != "$(stat -c %s -- "$DOSSIER/modeles/$B")" ]; then
-      cp --remove-destination -- "$F" "$DOSSIER/modeles/$B.neuf" && mv -f "$DOSSIER/modeles/$B.neuf" "$DOSSIER/modeles/$B" \
-        || { rm -f "$DOSSIER/modeles/$B.neuf"; echo "   [ERREUR] Copie de $B interrompue (clé débranchée ou ordinateur en veille ?)"; exit 1; }
-    fi
-  done
-  chmod 755 "$DOSSIER/modeles"; chmod 644 "$DOSSIER"/modeles/*.litertlm
-  echo "   [OK] Gemma pour Chrome : $(ls "$DOSSIER"/modeles/*.litertlm | xargs -n1 basename | tr '\n' ' ')"
-fi
+# Sécurité : seulement les deux noms connus (lib/gemma-navigateur-config.ts), seulement s'ils sont dans la liste
+# d'empreintes vérifiée (un fichier ajouté sur la clé n'y est pas), jamais un lien (il pourrait viser un secret).
+GEMMA_CHROME="gemma-4-E2B-it-web.litertlm gemma-4-E4B-it-web.litertlm"
+dans_liste() { awk -v p="gemma-chrome/$1" '$2 == p { t = 1 } END { exit !t }' "$SOMMES"; }
+MC="$DOSSIER/modeles"
+COPIES=""
+for B in $GEMMA_CHROME; do
+  F="$CLE/gemma-chrome/$B"
+  [ -e "$F" ] || [ -L "$F" ] || continue
+  { [ -f "$F" ] && [ ! -L "$F" ] && dans_liste "$B"; } \
+    || { echo "   [ERREUR] gemma-chrome/$B n'est pas un fichier signé de la clé : clé refusée."; exit 1; }
+  # Le dossier appartient toujours à root : le compte du site ne peut rien y déposer.
+  install -d "$MC"; chown root:root "$MC"; chmod 755 "$MC"
+  if [ -L "$MC/$B" ] || [ ! -f "$MC/$B" ] || [ "$(stat -c %s -- "$F")" != "$(stat -c %s -- "$MC/$B")" ]; then
+    rm -f -- "$MC/$B.neuf"
+    cp -- "$F" "$MC/$B.neuf" && mv -fT -- "$MC/$B.neuf" "$MC/$B" \
+      || { rm -f -- "$MC/$B.neuf"; echo "   [ERREUR] Copie de $B interrompue (clé débranchée ou ordinateur en veille ?)"; exit 1; }
+  fi
+  [ -f "$MC/$B" ] && [ ! -L "$MC/$B" ] && chown root:root -- "$MC/$B" && chmod 644 -- "$MC/$B"
+  COPIES="$COPIES $B"
+done
+if [ -n "$COPIES" ]; then echo "   [OK] Gemma pour Chrome :$COPIES"; fi
 
 etape "6/7  Voix (Javert, Estelle, Piper) et oreilles (Whisper)"
 TMP=$(mktemp -d); tar -C "$TMP" -xzf "$CLE/voix.tar.gz"
