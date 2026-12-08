@@ -3,7 +3,8 @@
 #  SavoirIA — mise à jour HORS LIGNE depuis la clé USB
 #
 #  Pour un ordinateur Ubuntu ou Chromebook où SavoirIA est DÉJÀ installé (savoiria-local.sh).
-#  Apporte sans Internet : l'application (déjà construite), les 52 vidéos, Gemma e2b,
+#  Apporte sans Internet : l'application (déjà construite), les 52 vidéos, Gemma e2b (Ollama),
+#  Gemma E2B et E4B pour Chrome (dans /opt/savoiria/modeles),
 #  les voix complètes (Javert/Estelle, Piper, Whisper) avec leur programme : Python 3.12 et ses paquets.
 #
 #  Utilisation :   sudo bash /media/$USER/SAVOIRIA/installer-hors-ligne.sh
@@ -69,7 +70,7 @@ N=0; for F in "$CLE"/videos/*; do B=$(basename -- "$F"); if [ ! -f "$DOSSIER/vid
 chown -R savoiria:savoiria "$DOSSIER/videos"; chmod -R a+rX "$DOSSIER/videos"
 echo "   $N fichier(s) copié(s), $(ls "$DOSSIER"/videos/*.mp4 | wc -l) vidéos sur l'ordinateur"
 
-etape "5/7  Gemma e2b (cerveau de Socrate)"
+etape "5/7  Gemma (cerveau de Socrate) : Ollama, puis Chrome"
 install -d "$MODELES"
 # Déjà le même Gemma sur l'ordinateur (même fiche, tous les fichiers présents, de la bonne taille) : rien à recopier.
 # La fiche est le premier fichier de l'archive : quelques Mo de la clé suffisent pour la lire.
@@ -103,6 +104,20 @@ systemctl daemon-reload; systemctl restart ollama; sleep 3
 OK_GEMMA=0
 for _ in $(seq 1 30); do curl -fs http://127.0.0.1:11434/api/tags 2>/dev/null | grep -q '"gemma4:e2b"' && { OK_GEMMA=1; break; }; sleep 2; done
 [ "$OK_GEMMA" = 1 ] && echo "   [OK] gemma4:e2b" || { echo "   [ERREUR] Gemma n'apparaît pas dans Ollama"; exit 1; }
+# Gemma dans Chrome (carte graphique) : E2B et E4B, servis au navigateur par le site depuis $DOSSIER/modeles.
+# Déjà présents à la bonne taille : rien à recopier. Clé ancienne sans ces modèles : Ollama répond seul, comme avant.
+if ls "$CLE"/gemma-chrome/*.litertlm >/dev/null 2>&1; then
+  install -d -m 755 "$DOSSIER/modeles"
+  for F in "$CLE"/gemma-chrome/*.litertlm; do
+    B=$(basename -- "$F")
+    if [ ! -f "$DOSSIER/modeles/$B" ] || [ "$(stat -c %s -- "$F")" != "$(stat -c %s -- "$DOSSIER/modeles/$B")" ]; then
+      cp --remove-destination -- "$F" "$DOSSIER/modeles/$B.neuf" && mv -f "$DOSSIER/modeles/$B.neuf" "$DOSSIER/modeles/$B" \
+        || { rm -f "$DOSSIER/modeles/$B.neuf"; echo "   [ERREUR] Copie de $B interrompue (clé débranchée ou ordinateur en veille ?)"; exit 1; }
+    fi
+  done
+  chmod 755 "$DOSSIER/modeles"; chmod 644 "$DOSSIER"/modeles/*.litertlm
+  echo "   [OK] Gemma pour Chrome : $(ls "$DOSSIER"/modeles/*.litertlm | xargs -n1 basename | tr '\n' ' ')"
+fi
 
 etape "6/7  Voix (Javert, Estelle, Piper) et oreilles (Whisper)"
 TMP=$(mktemp -d); tar -C "$TMP" -xzf "$CLE/voix.tar.gz"
