@@ -171,6 +171,29 @@ export async function lignesCarnet(userId: string): Promise<{ lignes: string[]; 
   return { lignes: lignes.slice(0, 5), notes };
 }
 
+// Retour de l'élève : sa première conversation de la journée. Un compteur par élève et par jour (table Compteur),
+// pour que chaque élève ait son rappel, même sur un ordinateur d'école partagé.
+const cleRetour = (userId: string) => `carnet-retour:${userId}:${new Date().toISOString().slice(0, 10)}`;
+
+/** Vrai si Socrate n'a pas encore fait son rappel aujourd'hui. Base en panne : faux (pas de rappel à chaque question). */
+export async function retourDuJour(userId: string): Promise<boolean> {
+  try {
+    return (await prisma.compteur.findUnique({ where: { cle: cleRetour(userId) } })) === null;
+  } catch {
+    return false;
+  }
+}
+
+/** Note que le rappel du jour a été fait. */
+export async function noterRetour(userId: string): Promise<void> {
+  const cle = cleRetour(userId);
+  try {
+    await prisma.compteur.upsert({
+      where: { cle }, create: { cle, nombre: 1, expireLe: new Date(Date.now() + 2 * 24 * 3600_000) }, update: { nombre: { increment: 1 } },
+    });
+  } catch {}
+}
+
 /** Bloc ajouté à la consigne de Socrate (vide si le carnet ne contient rien). */
 export async function resumeCarnet(userId: string | undefined | null): Promise<string> {
   if (!userId) return '';

@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { auth } from '@/auth';
-import { ajouterNote, ajouterRemarque, donneeSensible, nettoyerNote, oublierDerniere, oublierTout, phraseCarnet, REFUS_SENSIBLE, resumeCarnet } from '@/lib/carnet';
+import { ajouterNote, ajouterRemarque, donneeSensible, noterRetour, retourDuJour, nettoyerNote, oublierDerniere, oublierTout, phraseCarnet, REFUS_SENSIBLE, resumeCarnet } from '@/lib/carnet';
 import { lireJsonBorne } from '@/lib/tuteur-consigne';
 import { preparerRemarque, remarquerSurServeur, REMARQUES_PAR_JOUR } from '@/lib/carnet-remarque';
 import { depasse } from '@/lib/quota';
@@ -10,7 +10,8 @@ const LOCAL = () => process.env.SAVOIRIA_LOCAL === '1';
 
 /**
  * Carnet de Socrate de l'élève connecté (le sien seulement, jamais celui d'un autre).
- * GET : ce que Socrate sait de lui (phrase à dire, et résumé court pour la consigne de Gemini Live).
+ * GET : ce que Socrate sait de lui (phrase à dire, résumé court pour la consigne de Gemini Live, et retour :
+ *   vrai si Socrate n'a pas encore fait son rappel du jour ; { action: 'retour_vu' } le note comme fait).
  * POST : { action: 'ajouter', texte } | { action: 'oublier' } | { action: 'oublier_tout' }
  *   | { action: 'remarquer', messages, navigateur? } : fin d'un échange, Socrate note au plus une phrase utile
  *     (sur l'ordinateur d'école avec Gemma dans Chrome : renvoie la consigne, et Chrome répond par
@@ -21,8 +22,8 @@ export async function GET() {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return Response.json({ erreur: 'Connectez-vous pour que je me souvienne de vous.' }, { status: 401 });
-  const [phrase, resume] = await Promise.all([phraseCarnet(userId), resumeCarnet(userId)]);
-  return Response.json({ phrase, resume }, { headers: { 'Cache-Control': 'no-store' } });
+  const [phrase, resume, retour] = await Promise.all([phraseCarnet(userId), resumeCarnet(userId), retourDuJour(userId)]);
+  return Response.json({ phrase, resume, retour: !!resume && retour }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(request: Request) {
@@ -49,6 +50,10 @@ export async function POST(request: Request) {
     case 'oublier_tout': {
       const n = await oublierTout(userId);
       return Response.json({ phrase: n ? `C'est fait : j'ai oublié ${n > 1 ? `vos ${n} notes` : 'votre note'}. Vos quiz et votre progression ne changent pas.` : "Votre carnet était déjà vide." });
+    }
+    case 'retour_vu': {
+      await noterRetour(userId);
+      return Response.json({ ok: true });
     }
     case 'remarquer': {
       const p = await preparerRemarque(userId, corps.messages);

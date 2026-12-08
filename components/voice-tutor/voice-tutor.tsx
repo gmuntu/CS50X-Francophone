@@ -79,12 +79,18 @@ export default function VoiceTutor({ moduleId, onActive, context: given, systemP
   }), []);
   // Carnet de l'élève (progression, quiz, ses notes) : relu au début de chaque conversation en direct.
   const [carnet, setCarnet] = useState('');
+  // Première conversation de la journée : Socrate commence par rappeler un point du carnet (une seule fois).
+  const [retour, setRetour] = useState(false);
   useEffect(() => {
     let vivant = true;
-    fetch('/api/carnet', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (vivant) setCarnet(String(d?.resume ?? '')); }).catch(() => {});
+    fetch('/api/carnet', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (!vivant) return;
+      setCarnet(String(d?.resume ?? ''));
+      setRetour(d?.retour === true);
+    }).catch(() => {});
     return () => { vivant = false; };
   }, [moduleId]);
-  const { status, error, start, stop, envoyerTexte, entendu } = useGeminiLive(`${context}${blocCarnet(carnet)}`, systemPrompt, { surCommande });
+  const { status, error, start, stop, envoyerTexte, entendu } = useGeminiLive(`${context}${blocCarnet(carnet, { retour })}`, systemPrompt, { surCommande });
   liveRef.current = { stop, envoyerTexte };
 
   // Socrate hors ligne : 'en-ligne' (Gemini Live), 'local' (ordinateur SavoirIA), 'pause'
@@ -115,6 +121,12 @@ export default function VoiceTutor({ moduleId, onActive, context: given, systemP
   const active = status === 'connecting' || status === 'listening' || status === 'speaking';
 
   useEffect(() => { if (active) onActive?.(); }, [active, onActive]);
+  // Conversation en direct commencée : le rappel du jour est fait (les suivantes n'en refont pas).
+  useEffect(() => {
+    if (status !== 'listening' || !retour) return;
+    fetch('/api/carnet', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'retour_vu' }) }).catch(() => {});
+    setRetour(false); // eslint-disable-line react-hooks/set-state-in-effect -- une seule fois, après le début de la conversation
+  }, [status, retour]);
   // Ce que l'élève a dit pendant la conversation en direct (la phrase arrive mot par mot : on garde la plus complète).
   // À la fin de la conversation, Socrate en tire au plus une remarque pour le carnet (lib/carnet-remarque-client.ts).
   const dits = useRef<string[]>([]);
