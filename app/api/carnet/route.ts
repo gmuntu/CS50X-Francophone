@@ -1,12 +1,20 @@
 export const dynamic = 'force-dynamic';
 
 import { auth } from '@/auth';
-import { ajouterNote, donneeSensible, nettoyerNote, oublierDerniere, oublierTout, phraseCarnet, REFUS_SENSIBLE, resumeCarnet } from '@/lib/carnet';
+import { ajouterNote, ajouterRemarque, donneeSensible, nettoyerNote, oublierDerniere, oublierTout, phraseCarnet, REFUS_SENSIBLE, resumeCarnet } from '@/lib/carnet';
+import { lireJsonBorne } from '@/lib/tuteur-consigne';
+import { preparerRemarque, remarquerSurServeur, REMARQUES_PAR_JOUR } from '@/lib/carnet-remarque';
+import { depasse } from '@/lib/quota';
+
+const LOCAL = () => process.env.SAVOIRIA_LOCAL === '1';
 
 /**
  * Carnet de Socrate de l'élève connecté (le sien seulement, jamais celui d'un autre).
  * GET : ce que Socrate sait de lui (phrase à dire, et résumé court pour la consigne de Gemini Live).
- * POST : { action: 'ajouter', texte } | { action: 'oublier' } | { action: 'oublier_tout' }.
+ * POST : { action: 'ajouter', texte } | { action: 'oublier' } | { action: 'oublier_tout' }
+ *   | { action: 'remarquer', messages, navigateur? } : fin d'un échange, Socrate note au plus une phrase utile
+ *     (sur l'ordinateur d'école avec Gemma dans Chrome : renvoie la consigne, et Chrome répond par
+ *   | { action: 'remarque_gemma', texte }).
  * Seules ses notes peuvent être effacées : quiz, progression et compte ne sont jamais touchés.
  */
 export async function GET() {
@@ -21,7 +29,10 @@ export async function POST(request: Request) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return Response.json({ erreur: 'Connectez-vous pour que je me souvienne de vous.' }, { status: 401 });
-  const corps = await request.json().catch(() => null) as { action?: unknown; texte?: unknown } | null;
+  // Corps borné (une conversation peut être jointe) : au-delà de 500 000 octets, refusé.
+  const lu = await lireJsonBorne(request);
+  if (lu === null) return Response.json({ erreur: 'Demande trop grande.' }, { status: 413 });
+  const corps = (lu ?? null) as { action?: unknown; texte?: unknown; messages?: unknown; navigateur?: unknown } | null;
   switch (corps?.action) {
     case 'ajouter': {
       // Santé, religion, politique, famille, argent, coordonnées… : Socrate refuse poliment de le retenir.
@@ -38,6 +49,20 @@ export async function POST(request: Request) {
     case 'oublier_tout': {
       const n = await oublierTout(userId);
       return Response.json({ phrase: n ? `C'est fait : j'ai oublié ${n > 1 ? `vos ${n} notes` : 'votre note'}. Vos quiz et votre progression ne changent pas.` : "Votre carnet était déjà vide." });
+    }
+    case 'remarquer': {
+      const p = await preparerRemarque(userId, corps.messages);
+      if (!p) return Response.json({ remarque: null });
+      // Gemma chargé dans Chrome (ordinateur d'école seulement) : Chrome écrit la remarque lui-même.
+      if (LOCAL() && corps.navigateur === true) return Response.json({ preparation: p });
+      const note = await remarquerSurServeur(userId, p);
+      return Response.json({ remarque: note?.texte ?? null });
+    }
+    case 'remarque_gemma': {
+      if (!LOCAL()) return Response.json({ erreur: 'Action inconnue.' }, { status: 400 });
+      if (await depasse(`carnet-remarque-gemma:${userId}:${new Date().toISOString().slice(0, 10)}`, REMARQUES_PAR_JOUR, 24 * 3600_000)) return Response.json({ remarque: null });
+      const note = await ajouterRemarque(userId, corps.texte);
+      return Response.json({ remarque: note?.texte ?? null });
     }
     default:
       return Response.json({ erreur: 'Action inconnue.' }, { status: 400 });

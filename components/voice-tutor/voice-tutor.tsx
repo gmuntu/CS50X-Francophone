@@ -13,6 +13,7 @@ import { lireMode, noterMoteur } from '@/lib/choix-moteur';
 import BadgeMoteur from '@/components/moteur-ia/badge-moteur';
 import { commandeGeminiLive } from '@/lib/commandes-navigateur';
 import { blocCarnet } from '@/lib/carnet-texte';
+import { remarquerMaintenant } from '@/lib/carnet-remarque-client';
 import AideCommandes from '@/components/responsable/aide-commandes';
 
 /**
@@ -114,6 +115,19 @@ export default function VoiceTutor({ moduleId, onActive, context: given, systemP
   const active = status === 'connecting' || status === 'listening' || status === 'speaking';
 
   useEffect(() => { if (active) onActive?.(); }, [active, onActive]);
+  // Ce que l'élève a dit pendant la conversation en direct (la phrase arrive mot par mot : on garde la plus complète).
+  // À la fin de la conversation, Socrate en tire au plus une remarque pour le carnet (lib/carnet-remarque-client.ts).
+  const dits = useRef<string[]>([]);
+  useEffect(() => {
+    if (!entendu) return;
+    const l = dits.current;
+    if (l.length && entendu.startsWith(l[l.length - 1])) l[l.length - 1] = entendu; else l.push(entendu);
+  }, [entendu]);
+  useEffect(() => {
+    if (active || !dits.current.length) return;
+    remarquerMaintenant(dits.current.map((content) => ({ role: 'user', content })));
+    dits.current = [];
+  }, [active]);
   // Changer de semaine coupe la conversation en cours.
   useEffect(() => () => stop(), [moduleId, stop]);
 
