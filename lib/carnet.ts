@@ -99,6 +99,22 @@ export async function oublierDerniere(userId: string): Promise<Note | null> {
   return derniere;
 }
 
+/** Page « Mon carnet » : efface UNE note ou remarque, reconnue par sa date et son texte. Vrai si elle a été trouvée. */
+export async function supprimerNote(userId: string, date: unknown, texte: unknown): Promise<boolean> {
+  const notes = await lireNotes(userId);
+  const i = notes.findIndex((n) => n.date === String(date ?? '') && n.texte === String(texte ?? ''));
+  if (i < 0) return false;
+  notes.splice(i, 1);
+  await ecrireNotes(userId, notes);
+  return true;
+}
+
+/** Ce qui vient des résultats (progression, quiz) : lu à la source, il ne s'efface pas depuis le carnet. */
+export async function progressionCarnet(userId: string): Promise<string[]> {
+  const { lignes } = await lignesCarnet(userId);
+  return lignes.filter((l) => !l.startsWith("Notes de l'élève") && !l.startsWith('Socrate a remarqué'));
+}
+
 /** « Oubliez tout » (après confirmation) : vide les notes et les remarques. Les quiz et la progression ne sont pas touchés. */
 export async function oublierTout(userId: string): Promise<number> {
   const n = (await lireNotes(userId)).length;

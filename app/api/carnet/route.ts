@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { auth } from '@/auth';
-import { ajouterNote, ajouterRemarque, donneeSensible, noterRetour, retourDuJour, nettoyerNote, oublierDerniere, oublierTout, phraseCarnet, REFUS_SENSIBLE, resumeCarnet } from '@/lib/carnet';
+import { ajouterNote, ajouterRemarque, donneeSensible, lireNotes, noterRetour, progressionCarnet, retourDuJour, supprimerNote, nettoyerNote, oublierDerniere, oublierTout, phraseCarnet, REFUS_SENSIBLE, resumeCarnet } from '@/lib/carnet';
 import { lireJsonBorne } from '@/lib/tuteur-consigne';
 import { preparerRemarque, remarquerSurServeur, REMARQUES_PAR_JOUR } from '@/lib/carnet-remarque';
 import { depasse } from '@/lib/quota';
@@ -12,18 +12,22 @@ const LOCAL = () => process.env.SAVOIRIA_LOCAL === '1';
  * Carnet de Socrate de l'élève connecté (le sien seulement, jamais celui d'un autre).
  * GET : ce que Socrate sait de lui (phrase à dire, résumé court pour la consigne de Gemini Live, et retour :
  *   vrai si Socrate n'a pas encore fait son rappel du jour ; { action: 'retour_vu' } le note comme fait).
+ *   GET ?detail=1 (page « Mon carnet ») : aussi la progression et la liste des notes et remarques.
+ * POST { action: 'supprimer', date, texte } : efface UNE note ou remarque (page « Mon carnet »).
  * POST : { action: 'ajouter', texte } | { action: 'oublier' } | { action: 'oublier_tout' }
  *   | { action: 'remarquer', messages, navigateur? } : fin d'un échange, Socrate note au plus une phrase utile
  *     (sur l'ordinateur d'école avec Gemma dans Chrome : renvoie la consigne, et Chrome répond par
  *   | { action: 'remarque_gemma', texte }).
  * Seules ses notes peuvent être effacées : quiz, progression et compte ne sont jamais touchés.
  */
-export async function GET() {
+export async function GET(request?: Request) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return Response.json({ erreur: 'Connectez-vous pour que je me souvienne de vous.' }, { status: 401 });
   const [phrase, resume, retour] = await Promise.all([phraseCarnet(userId), resumeCarnet(userId), retourDuJour(userId)]);
-  return Response.json({ phrase, resume, retour: !!resume && retour }, { headers: { 'Cache-Control': 'no-store' } });
+  const detail = request ? new URL(request.url).searchParams.get('detail') === '1' : false;
+  const plus = detail ? { progression: await progressionCarnet(userId), notes: await lireNotes(userId) } : {};
+  return Response.json({ phrase, resume, retour: !!resume && retour, ...plus }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(request: Request) {
@@ -33,7 +37,7 @@ export async function POST(request: Request) {
   // Corps borné (une conversation peut être jointe) : au-delà de 500 000 octets, refusé.
   const lu = await lireJsonBorne(request);
   if (lu === null) return Response.json({ erreur: 'Demande trop grande.' }, { status: 413 });
-  const corps = (lu ?? null) as { action?: unknown; texte?: unknown; messages?: unknown; navigateur?: unknown } | null;
+  const corps = (lu ?? null) as { action?: unknown; texte?: unknown; date?: unknown; messages?: unknown; navigateur?: unknown } | null;
   switch (corps?.action) {
     case 'ajouter': {
       // Santé, religion, politique, famille, argent, coordonnées… : Socrate refuse poliment de le retenir.
@@ -50,6 +54,10 @@ export async function POST(request: Request) {
     case 'oublier_tout': {
       const n = await oublierTout(userId);
       return Response.json({ phrase: n ? `C'est fait : j'ai oublié ${n > 1 ? `vos ${n} notes` : 'votre note'}. Vos quiz et votre progression ne changent pas.` : "Votre carnet était déjà vide." });
+    }
+    case 'supprimer': {
+      const ok = await supprimerNote(userId, corps.date, corps.texte);
+      return ok ? Response.json({ phrase: "C'est effacé." }) : Response.json({ erreur: 'Cette note n’existe plus.' }, { status: 404 });
     }
     case 'retour_vu': {
       await noterRetour(userId);

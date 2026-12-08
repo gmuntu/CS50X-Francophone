@@ -142,3 +142,45 @@ describe('Remarques : navigateur', () => {
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
   });
 });
+
+describe('Page « Mon carnet »', () => {
+  it('liste détaillée : progression à part, notes et remarques avec leur origine', async () => {
+    const { GET } = await import('@/app/api/carnet/route');
+    await ajouterNote(ELEVE, 'je veux finir CS50');
+    await ajouterRemarque(ELEVE, 'Aime les schémas.');
+    const d = await (await GET(new Request('http://x/api/carnet?detail=1'))).json();
+    expect(d.progression).toEqual([]);
+    expect(d.notes.map((n: any) => [n.texte, n.origine])).toEqual([['je veux finir CS50', 'eleve'], ['Aime les schémas.', 'socrate']]);
+    // Sans ?detail=1 (tuteur vocal, commandes) : la réponse ne change pas.
+    expect(Object.keys(await (await GET(new Request('http://x/api/carnet'))).json()).sort()).toEqual(['phrase', 'resume', 'retour']);
+  });
+
+  it('efface UNE note ou remarque, seulement la sienne', async () => {
+    const n = await ajouterNote(ELEVE, 'première');
+    const r = await ajouterRemarque(ELEVE, 'Aime les schémas.');
+    await recevoirCarnet('autre-eleve', [{ texte: 'sa note', date: '2020-01-01T00:00:00.000Z' }], new Date());
+    // La note d'un autre élève n'est jamais trouvée : on n'efface que dans SON carnet.
+    expect((await post({ action: 'supprimer', date: '2020-01-01T00:00:00.000Z', texte: 'sa note' })).status).toBe(404);
+    expect(await lireNotes('autre-eleve')).toHaveLength(1);
+    expect(await (await post({ action: 'supprimer', date: r!.date, texte: r!.texte })).json()).toEqual({ phrase: "C'est effacé." });
+    expect((await lireNotes(ELEVE)).map((x) => x.texte)).toEqual(['première']);
+    await post({ action: 'supprimer', date: n!.date, texte: n!.texte });
+    expect(await lireNotes(ELEVE)).toEqual([]);
+    expect((await post({ action: 'supprimer', date: 'x', texte: 'inconnue' })).status).toBe(404);
+  });
+});
+
+describe('Commande « Ouvrez mon carnet »', () => {
+  it('reconnue sous plusieurs formes, sans voler les autres commandes du carnet', async () => {
+    const { reconnaitreCommande } = await import('@/lib/commandes-vocales');
+    for (const t of ['Ouvrez mon carnet', 'montrez-moi mon carnet', 'mon carnet', 'Socrate, affichez mon carnet.'])
+      expect(reconnaitreCommande(t), t).toEqual({ action: 'carnet_ouvrir' });
+    expect(reconnaitreCommande('videz mon carnet')).toEqual({ action: 'carnet_oublier_tout' });
+    // Lire à voix haute : « Que savez-vous de moi ? », « Lisez-moi mon carnet ».
+    expect(reconnaitreCommande("qu'est-ce que vous savez de moi")).toEqual({ action: 'carnet_lire' });
+    expect(reconnaitreCommande('lisez-moi mon carnet')).toEqual({ action: 'carnet_lire' });
+    // Pendant la défense orale : refusée (quitter la page ferait perdre la défense).
+    const { reconnaitreExamen } = await import('@/lib/commandes-examen');
+    expect(reconnaitreExamen('ouvrez mon carnet')).toBe('interdite');
+  });
+});

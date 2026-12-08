@@ -233,6 +233,10 @@ export async function executerCommande(c: Commande, { dire, rejouer }: Outils): 
       dire(await carnet({ action: 'oublier' }));
       return {};
 
+    case 'carnet_ouvrir':
+      dire("J'ouvre votre carnet : vous y voyez tout ce que je sais de vous, et vous pouvez l'effacer.");
+      return page('/mon-carnet');
+
     case 'carnet_oublier_tout':
       attendre({ type: 'oublier_tout' });
       dire("Voulez-vous vraiment que j'oublie toutes vos notes ? Vos quiz et votre progression ne changent pas. Dites « oui » pour confirmer.");
