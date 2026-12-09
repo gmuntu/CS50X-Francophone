@@ -1,6 +1,7 @@
 import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
+import { SANS_DEMO } from '@/lib/demo';
 import UsersClient from './_components/users-client';
 
 export default async function AdminUsersPage() {
@@ -12,6 +13,7 @@ export default async function AdminUsersPage() {
   let users: any[] = [];
   try {
     users = await prisma.user.findMany({
+      where: SANS_DEMO, // Moseka (démo) se gère dans /admin/demo
       orderBy: { createdAt: 'desc' },
       take: 200,
       select: {

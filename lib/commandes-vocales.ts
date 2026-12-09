@@ -20,6 +20,7 @@ export type Commande =
   | { action: 'carnet_noter'; texte: string }
   | { action: 'carnet_oublier' }
   | { action: 'carnet_oublier_tout' }
+  | { action: 'carnet_ouvrir' }
   | { action: 'confirmer' }
   | { action: 'refuser' }
   // Responsable informatique (ordinateur d'école, rôle ADMIN ; les actions demandent aussi le PIN)
@@ -37,7 +38,7 @@ export const NOMS_ACTIONS: Record<ActionResponsable, string> = {
 };
 
 export const ACTIONS = ['ouvrir_semaine', 'salle_etude', 'lancer_video', 'pause_video', 'reprendre', 'ou_j_en_suis', 'lire_page', 'repeter', 'silence',
-  'carnet_lire', 'carnet_noter', 'carnet_oublier', 'carnet_oublier_tout', 'confirmer', 'refuser',
+  'carnet_lire', 'carnet_noter', 'carnet_oublier', 'carnet_oublier_tout', 'carnet_ouvrir', 'confirmer', 'refuser',
   'responsable_info', 'responsable_action'] as const;
 
 /** Minuscules, sans accents ni ponctuation, espaces simples. */
@@ -131,7 +132,7 @@ export function reconnaitreCommande(texte: string): Commande | null {
   if (!p) return null;
   if (p.split(' ').length > 10) return commandeCleUsb(p); // phrase longue : une question, sauf une commande sur la clé USB
 
-  if (/^(qu est ce que tu sais (de|sur) moi|que sais tu (de|sur) moi|tu sais quoi (de|sur) moi|qu est ce que tu te rappelles de moi|que savez vous (de|sur) moi|qu est ce que vous savez (de|sur) moi|lis (moi )?mon carnet|lisez (moi )?mon carnet|montre (moi )?mon carnet|montrez (moi )?mon carnet|(ouvre )?mon carnet|qu est ce qu il y a dans mon carnet)$/.test(p)) return { action: 'carnet_lire' };
+  if (/^(qu est ce que tu sais (de|sur) moi|que sais tu (de|sur) moi|tu sais quoi (de|sur) moi|qu est ce que tu te rappelles de moi|que savez vous (de|sur) moi|qu est ce que vous savez (de|sur) moi|lis (moi )?mon carnet|lisez (moi )?mon carnet|qu est ce qu il y a dans mon carnet)$/.test(p)) return { action: 'carnet_lire' };
   if (/^(oublie|oubliez|efface|effacez|supprime|supprimez) (tout|toutes mes notes|tout mon carnet|mon carnet|tout ce que tu sais de moi|tout ce que vous savez de moi)$|^(vide|videz) mon carnet$/.test(p)) return { action: 'carnet_oublier_tout' };
   if (/^(oublie|oubliez|efface|effacez) (ca|cela|ceci|cette note|la derniere note|ma derniere note|ce que je viens de dire)$/.test(p)) return { action: 'carnet_oublier' };
 
@@ -165,6 +166,8 @@ export function reconnaitreCommande(texte: string): Commande | null {
   if (ord && ORDINAUX[ord[ord.length - 2]]) return { action: 'ouvrir_semaine', semaine: ORDINAUX[ord[ord.length - 2]] };
   if (new RegExp(`^(${verbeAller}( (a|dans|sur|en))?( la| le)? )?(le )?(bonus|cybersecurite)$`).test(p)) return { action: 'ouvrir_semaine', semaine: 'bonus' };
   if (new RegExp(`^(${verbeAller}( (a|dans|sur|en))?( la)? )?salle (d )?etude$`).test(p)) return { action: 'salle_etude' };
+  // « Ouvrez mon carnet », « montrez-moi mon carnet », « mon carnet » : la page où l'élève voit et efface tout.
+  if (new RegExp(`^(${verbeAller}( (a|dans|sur|en))? )?(mon|le|votre) carnet$`).test(p)) return { action: 'carnet_ouvrir' };
 
   if (/^(lance|lancez|lancer|demarre|demarrez|demarrer|joue|jouez|jouer|mets|met|mettez|mettre|relance|relancez|reprends|reprenez|reprendre|continue|continuez|play)( la| le)? (video|film|cours en video)( (en francais|en anglais))?$/.test(p)) return { action: 'lancer_video' };
   if (/^((mets|met|mettez|mettre) (la )?(video )?en pause|pause( la video)?|arrete la video|stoppe la video|stop la video)$/.test(p)) return { action: 'pause_video' };

@@ -32,7 +32,7 @@ vi.mock('@/lib/prisma', () => ({
 }));
 
 import { ajouterNote, lignesCarnet, lireNotes, NOTES_MAX, oublierDerniere, oublierTout, phraseCarnet, recevoirCarnet, resumeCarnet } from '@/lib/carnet';
-import { blocCarnet } from '@/lib/carnet-texte';
+import { blocCarnet, donneeSensible, REFUS_SENSIBLE } from '@/lib/carnet-texte';
 import { reconnaitreCommande } from '@/lib/commandes-vocales';
 import { GET as lireCarnet, POST as changerCarnet } from '@/app/api/carnet/route';
 import { CS50_PROGRAMME } from '@/config/course-modules';
@@ -64,6 +64,36 @@ describe('Carnet : notes de l’élève', () => {
     expect((await lireNotes(ELEVE)).map((n) => n.texte)).toEqual(['première note']);
     expect(await oublierTout(ELEVE)).toBe(1);
     expect(await lireNotes(ELEVE)).toEqual([]);
+  });
+});
+
+describe('Carnet : pas de données sensibles', () => {
+  it('refuse santé, religion, politique, famille, argent, coordonnées et mots de passe', () => {
+    for (const t of [
+      "je suis malade du paludisme", 'Je suis musulmane', "je vais à l'église le dimanche", 'je milite à l’UDPS',
+      'mes parents ont divorcé', 'mon père est décédé', "j'ai des dettes", 'mon salaire est petit',
+      'mon numéro est +243 81 234 5678', 'écrivez-moi à moseka@exemple.cd', 'mon mot de passe est kinshasa2026',
+      "j'habite avenue Kasa-Vubu", 'mon code PIN est 1234', 'Je suis ENCEINTE',
+    ]) expect(donneeSensible(t), t).toBe(true);
+  });
+
+  it('laisse passer ce qui concerne les études, même avec des mots proches du cours', () => {
+    for (const t of [
+      'je confonds = et ==', 'les pointeurs me posent problème', "je préfère les exemples de la vie courante",
+      "je veux créer une application pour le marché de mon quartier", "j'ai fini Runoff, l'exercice sur l'élection",
+      "l'exercice Cash sur la monnaie était facile", "le traitement d'image de la semaine 4", 'un virus informatique',
+      'je révise deux fois par semaine', 'objectif : finir CS50 en 2027', 'le tableau a 12345 cases',
+    ]) expect(donneeSensible(t), t).toBe(false);
+  });
+
+  it("n'enregistre rien et répond poliment ; une note sensible reçue d'un poste est écartée", async () => {
+    expect(await ajouterNote(ELEVE, 'je suis malade')).toBeNull();
+    session.valeur = { user: { id: ELEVE } };
+    const r = await changerCarnet(new Request('http://x/api/carnet', { method: 'POST', body: JSON.stringify({ action: 'ajouter', texte: 'ma religion est catholique' }) }));
+    expect(await r.json()).toEqual({ phrase: REFUS_SENSIBLE, refuse: true });
+    expect(await lireNotes(ELEVE)).toEqual([]);
+    await recevoirCarnet(ELEVE, [{ texte: 'les boucles' }, { texte: 'mon mot de passe est abc' }], new Date());
+    expect((await lireNotes(ELEVE)).map((n) => n.texte)).toEqual(['les boucles']);
   });
 });
 

@@ -14,6 +14,7 @@ const ELEVE = [
   ['« Taisez-vous »', 'Socrate s’arrête'],
   ['« Retenez que … »', 'Socrate le note dans votre carnet'],
   ['« Que savez-vous de moi ? »', 'Socrate lit votre carnet'],
+  ['« Ouvrez mon carnet »', 'la page où vous voyez et effacez vos notes'],
   ['« Oubliez ça » / « Oubliez tout »', 'efface vos notes (jamais vos quiz ni votre progression)'],
 ];
 const RESPONSABLE = [

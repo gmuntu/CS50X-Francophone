@@ -1,6 +1,7 @@
 import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
+import { SANS_DEMO } from '@/lib/demo';
 import AdminDashboardClient from './_components/admin-dashboard-client';
 
 export default async function AdminPage() {
@@ -14,10 +15,10 @@ export default async function AdminPage() {
 
   try {
     const [usersCount, coursesCount, submissionsCount, quizAttemptsCount] = await Promise.all([
-      prisma.user.count(),
+      prisma.user.count({ where: SANS_DEMO }), // l'élève de démo (Moseka) n'est jamais compté
       prisma.course.count(),
       prisma.submission.count(),
-      prisma.quizAttempt.count(),
+      prisma.quizAttempt.count({ where: { OR: [{ userId: null }, { user: SANS_DEMO }] } }),
     ]);
 
     stats = { usersCount, coursesCount, submissionsCount, quizAttemptsCount };

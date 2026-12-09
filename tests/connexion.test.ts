@@ -4,7 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import bcrypt from 'bcryptjs';
 
 const { fausseBase, config } = vi.hoisted(() => ({
-  fausseBase: { user: { findFirst: vi.fn() }, compteur: { upsert: vi.fn(), deleteMany: vi.fn() } },
+  fausseBase: { user: { findFirst: vi.fn(), findUnique: vi.fn() }, compteur: { upsert: vi.fn(), deleteMany: vi.fn() } },
   config: { valeur: null as any },
 }));
 vi.mock('@/lib/prisma', () => ({ prisma: fausseBase }));
@@ -95,5 +95,35 @@ describe('Connexion', () => {
   it('ne met jamais une photo de webcam dans la session', async () => {
     fausseBase.user.findFirst.mockResolvedValue(compte({ image: 'data:image/jpeg;base64,AAAA' }));
     expect((await verifier('eleve@test.local', 'BonMotDePasse-2026')).image).toBeNull();
+  });
+});
+
+describe('Session ouverte : le compte est relu en base', () => {
+  const jwt = (token: Record<string, unknown>) => config.valeur.callbacks.jwt({ token });
+  const maintenant = () => Date.now();
+
+  it('compte ordinaire : relu au plus toutes les 5 minutes', async () => {
+    const t = { id: 'cabc123', role: 'STUDENT', verifie: maintenant() };
+    expect(await jwt(t)).toBe(t);
+    expect(fausseBase.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('élève de démo (Moseka) : relu à chaque requête ; compte recréé après une remise à zéro = session fermée', async () => {
+    fausseBase.user.findUnique.mockResolvedValue(null); // l'ancien identifiant n'existe plus
+    expect(await jwt({ id: 'eleve-demo-moseka-0123456789abcdef', role: 'STUDENT', verifie: maintenant() })).toBeNull();
+    fausseBase.user.findUnique.mockResolvedValue({ role: 'STUDENT', status: 'ACTIVE' });
+    expect(await jwt({ id: 'eleve-demo-moseka-fedcba9876543210', role: 'STUDENT', verifie: maintenant() })).not.toBeNull();
+  });
+
+  it("accès expiré et compte supprimé : session fermée tout de suite (pas traitée comme « sans date de fin »)", async () => {
+    fausseBase.user.findUnique.mockResolvedValue(null);
+    expect(await jwt({ id: 'cabc123', role: 'STUDENT', verifie: maintenant(), accessExp: maintenant() - 1000 })).toBeNull();
+  });
+
+  it("accès expiré mais prolongé par l'administration : la session continue", async () => {
+    const plusTard = new Date(maintenant() + 3600_000);
+    fausseBase.user.findUnique.mockResolvedValue({ accessExpiresAt: plusTard });
+    const t = await jwt({ id: 'cabc123', role: 'STUDENT', verifie: maintenant(), accessExp: maintenant() - 1000 });
+    expect(t?.accessExp).toBe(plusTard.getTime());
   });
 });

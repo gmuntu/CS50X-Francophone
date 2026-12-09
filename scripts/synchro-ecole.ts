@@ -7,6 +7,8 @@
 // et les réponses par numéro de question.
 import { PrismaClient } from '@prisma/client';
 import { readFile, writeFile } from 'node:fs/promises';
+// Mêmes règles que le site pour les notes du carnet (origine, rien de sensible, 20 notes et 10 remarques au plus).
+import { notesValides } from '../lib/carnet-texte';
 
 const prisma = new PrismaClient();
 const SERVEUR = process.env.SAVOIRIA_SERVEUR || 'https://www.savoiria.online';
@@ -135,6 +137,13 @@ async function recevoir(): Promise<{ institutionId: string; formations?: string[
     where: { institutionId: inst.id, role: 'STUDENT', id: { notIn: [...recus] }, status: { not: 'SUSPENDED' } },
     data: { status: 'SUSPENDED' },
   });
+  // Leur carnet de Socrate est effacé de ce poste (compte supprimé sur le site, ou élève parti). Il a été envoyé
+  // au site juste avant (envoyer) : un élève seulement suspendu le retrouve à son retour, depuis le site.
+  const partis = await prisma.user.findMany({ where: { institutionId: inst.id, role: 'STUDENT', id: { notIn: [...recus] } }, select: { id: true } });
+  const carnetsEffaces = partis.length
+    ? (await prisma.carnetEleve.deleteMany({ where: { userId: { in: partis.map((u) => u.id) } } })).count
+    : 0;
+  if (carnetsEffaces) console.log(`   ${carnetsEffaces} carnet(s) de Socrate effacé(s) : élève(s) qui ne sont plus dans l'école`);
 
   // Progression en ligne -> poste
   const { parCle } = await cartesQuiz();
@@ -167,8 +176,7 @@ async function recevoir(): Promise<{ institutionId: string; formations?: string[
     if (isNaN(modifieLe.getTime())) continue;
     const avant = await prisma.carnetEleve.findUnique({ where: { userId: c.userId }, select: { modifieLe: true } });
     if (avant && avant.modifieLe.getTime() >= modifieLe.getTime()) continue;
-    const notes = c.notes.slice(-20).flatMap((x: any) => typeof x?.texte === 'string' && x.texte.trim()
-      ? [{ texte: x.texte.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 200), date: String(x.date ?? '') }] : []);
+    const notes = notesValides(c.notes);
     await prisma.carnetEleve.upsert({ where: { userId: c.userId }, update: { notes, modifieLe }, create: { userId: c.userId, notes, modifieLe } });
     carnetsRecus++;
   }

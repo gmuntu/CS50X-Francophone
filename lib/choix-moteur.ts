@@ -6,6 +6,7 @@
 import {
   CLE_MODELE_GEMMA, ENTETE_GEMMA_NAVIGATEUR, EVENEMENT_MOTEUR, LIBELLES_MODELE_GEMMA, lireModeleGemma, type ModeleGemma,
 } from '@/lib/gemma-navigateur-config';
+import { suivreEchange } from '@/lib/carnet-remarque-client';
 
 export { EVENEMENT_MOTEUR, LIBELLES_MODELE_GEMMA, lireModeleGemma, type ModeleGemma };
 
@@ -97,6 +98,8 @@ export function prechargerGemmaNavigateur(): void {
  * La réponse a toujours le même format, quel que soit le moteur.
  */
 export async function envoyerTuteur(corps: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
+  // Fin de l'échange (90 s sans question) : Socrate notera au plus une phrase utile dans le carnet.
+  suivreEchange(corps.messages);
   const horsLigne = typeof navigator !== 'undefined' && navigator.onLine === false;
   const mode = lireMode();
   const gn = GEMMA_POSSIBLE && mode !== 'gemini' ? await import('@/lib/gemma-navigateur') : null;

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { CloudDownload, Menu, X, BookOpen, LogOut, User, LayoutDashboard, GraduationCap, Shield, Mic } from 'lucide-react';
+import { CloudDownload, Menu, X, BookOpen, LogOut, User, LayoutDashboard, GraduationCap, Shield, Mic, NotebookPen } from 'lucide-react';
 import Link from 'next/link';
 import { BrandMark, BrandName } from '@/components/brand-logo';
 import { useSession, signOut } from 'next-auth/react';
@@ -20,6 +20,7 @@ export default function Header() {
   const navItems = session ? [
     { label: 'Mon espace', href: '/dashboard', icon: LayoutDashboard },
     { label: 'Formations', href: '/formations', icon: GraduationCap },
+    { label: 'Mon carnet', href: '/mon-carnet', icon: NotebookPen },
     { label: 'Hors ligne', href: '/hors-ligne', icon: CloudDownload, offline: true },
     ...(role === 'ADMIN' || role === 'INSTRUCTOR' ? [{ label: 'Admin', href: '/admin', icon: Shield }] : []),
   ] : [

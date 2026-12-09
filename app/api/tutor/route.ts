@@ -6,7 +6,7 @@ import { quotaIA } from '@/lib/quota';
 import { refusSiPasInscrit } from '@/lib/acces-formation';
 import { IA_SLUG } from '@/lib/courses/ia-essentiels';
 import { depasse } from '@/lib/quota';
-import { resumeCarnet } from '@/lib/carnet';
+import { noterRetour, resumeCarnet, retourDuJour } from '@/lib/carnet';
 import { bornerMessages, lireJsonBorne, parametresPropres, preparerTuteur, type ParametresTuteur } from '@/lib/tuteur-consigne';
 import {
   CONSIGNE_SANS_FLATTERIE, ENTETE_GEMMA_NAVIGATEUR, ENTETE_MOTEUR, ENTETES_FLUX, JETONS_VOIX_GEMMA, fluxGemini, modeleGemma,
@@ -37,11 +37,11 @@ const jsonErreur = (error: string, status: number) => new Response(JSON.stringif
  *   Gemma répond sans rien demander. En Gemini forcé, pas de repli : un message clair.
  * La même conversation (messages) est envoyée quel que soit le moteur.
  */
-async function repondreAvecMoteur({ moteur, systeme, messages, modeleTexte, voix, horsLigne, navigateur, userId, parametres, messagesBruts, carnet }: {
+async function repondreAvecMoteur({ moteur, systeme, messages, modeleTexte, voix, horsLigne, navigateur, userId, parametres, messagesBruts, carnet, retour }: {
   moteur: Moteur; systeme: string; messages: MessageTuteur[]; modeleTexte: string; voix: boolean; horsLigne: boolean;
   /** Gemma est chargé dans Chrome (lib/gemma-navigateur.ts) : il répond lui-même, Ollama reste en secours. */
   navigateur: boolean;
-  userId: string; carnet: string;
+  userId: string; carnet: string; retour: boolean;
   /** Pour le relais : seulement les paramètres de contexte et la conversation d'origine (le site en ligne refait la consigne). */
   parametres: ParametresTuteur; messagesBruts: MessageTuteur[];
 }): Promise<Response | null> {
@@ -87,7 +87,7 @@ async function repondreAvecMoteur({ moteur, systeme, messages, modeleTexte, voix
   // Limite Gemini par élève sur ce poste (compteur de la base de l'ordinateur), vérifiée juste avant de relayer.
   const eleveAuMaximum = () => depasse(`ia:tutor-poste-eleve:${userId}:${new Date().toISOString().slice(0, 10)}`, limiteEleveParJour(), 24 * 3600_000);
   // Le carnet relayé est celui lu ici dans la base, jamais celui qu'enverrait le navigateur.
-  const relais = { parametres: { ...parametresPropres(parametres), carnet: carnet || undefined }, messages: bornerMessages(messagesBruts) };
+  const relais = { parametres: { ...parametresPropres(parametres), carnet: carnet || undefined, retour }, messages: bornerMessages(messagesBruts) };
 
   if (moteur === 'gemma') return gemma();
   if (moteur === 'gemini') {
@@ -132,8 +132,13 @@ export async function POST(request: NextRequest) {
     }));
 
     // Carnet de l'élève (progression, quiz, ses notes) : 5 lignes au plus, relues à chaque échange.
-    const carnet = await resumeCarnet(String((session.user as any).id ?? ''));
-    const prepare = await preparerTuteur(body, messagesBruts, { carnet });
+    const userId = String((session.user as any).id ?? '');
+    const carnet = await resumeCarnet(userId);
+    // Retour de l'élève : première question d'une conversation, et pas encore de rappel aujourd'hui.
+    const premiere = messagesBruts.filter((m: any) => m?.role !== 'assistant' && m?.role !== 'model').length === 1;
+    const retour = !!carnet && premiere && !body?.approfondir && await retourDuJour(userId);
+    if (retour) await noterRetour(userId);
+    const prepare = await preparerTuteur(body, messagesBruts, { carnet, retour });
     const { messages, modeleTexte } = prepare;
     // Quel que soit le moteur (Gemini, Gemma dans Chrome, Ollama) : Socrate ne flatte pas la question.
     const systeme = prepare.systeme + CONSIGNE_SANS_FLATTERIE;
@@ -146,7 +151,7 @@ export async function POST(request: NextRequest) {
     if (moteur !== undefined) {
       const r = await repondreAvecMoteur({
         moteur, systeme, messages, modeleTexte, voix: body?.voix === true, horsLigne: body?.horsLigne === true,
-        navigateur: body?.navigateur === true, userId: String((session.user as any).id ?? ''), parametres: body, messagesBruts, carnet,
+        navigateur: body?.navigateur === true, userId: String((session.user as any).id ?? ''), parametres: body, messagesBruts, carnet, retour,
       });
       if (r) return r;
     }

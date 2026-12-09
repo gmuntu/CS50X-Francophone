@@ -1,5 +1,7 @@
 // Carnet de Socrate (« second cerveau » de l'élève), côté serveur.
-// - Notes : seulement ce que l'élève a demandé à Socrate de retenir (« retiens que… »). 20 au plus.
+// - Notes de l'élève : ce qu'il a demandé à Socrate de retenir (« retenez que… »). 20 au plus.
+// - Remarques de Socrate : une phrase sur sa façon d'apprendre, écrite par Socrate à la fin d'un échange. 10 au plus.
+// - Rien de sensible (santé, religion, politique, famille, argent, coordonnées…) : voir donneeSensible.
 // - Résumé : 5 lignes au plus, relues par Socrate au début de chaque échange. La progression et les quiz
 //   sont lus à la source (jamais recopiés) : ils restent exacts, et « oublie » ne peut pas les effacer.
 // Les notes sont écrites par l'élève : dans la consigne, elles sont présentées comme des données.
@@ -7,35 +9,17 @@ import { prisma } from '@/lib/prisma';
 import { CS50_PROGRAMME, numeroModule } from '@/config/course-modules';
 import { IA_SLUG, IA_WEEKS } from '@/lib/courses/ia-essentiels';
 import { passedWeeks } from '@/lib/courses/progress';
-import { RESUME_MAX } from '@/lib/carnet-texte';
+import { bornerNotes as borner, donneeSensible, lireRemarque, nettoyerNote, notesValides, RESUME_MAX, type Note } from '@/lib/carnet-texte';
 
-export { blocCarnet, RESUME_MAX } from '@/lib/carnet-texte';
+export {
+  blocCarnet, CONSIGNE_REMARQUE, donneeSensible, lireRemarque, nettoyerNote, NOTE_MAX, NOTES_MAX, notesValides, REFUS_SENSIBLE, REMARQUES_MAX,
+  RESUME_MAX, texteRemarque, type Note,
+} from '@/lib/carnet-texte';
 
-export type Note = { texte: string; date: string };
-
-export const NOTES_MAX = 20;
-export const NOTE_MAX = 200;
-
-/** Texte d'une note : une ligne, sans caractères de contrôle, 200 caractères au plus. */
-export function nettoyerNote(texte: unknown): string {
-  return String(texte ?? '')
-    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, NOTE_MAX);
-}
-
-/** Liste de notes valide (données venant de la base, d'un poste ou du site). */
-export function notesValides(brut: unknown): Note[] {
-  if (!Array.isArray(brut)) return [];
-  const out: Note[] = [];
-  for (const n of brut) {
-    const texte = nettoyerNote((n as any)?.texte);
-    const d = new Date(String((n as any)?.date ?? ''));
-    if (texte) out.push({ texte, date: Number.isNaN(d.getTime()) ? new Date(0).toISOString() : d.toISOString() });
-  }
-  return out.slice(-NOTES_MAX);
-}
+const pareil = (a: string, b: string) => {
+  const p = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return p(a) === p(b);
+};
 
 export async function lireNotes(userId: string): Promise<Note[]> {
   const c = await prisma.carnetEleve.findUnique({ where: { userId }, select: { notes: true } }).catch(() => null);
@@ -43,28 +27,60 @@ export async function lireNotes(userId: string): Promise<Note[]> {
 }
 
 async function ecrireNotes(userId: string, notes: Note[]) {
-  const data = { notes: notes.slice(-NOTES_MAX) as any, modifieLe: new Date() };
+  const data = { notes: borner(notes) as any, modifieLe: new Date() };
   await prisma.carnetEleve.upsert({ where: { userId }, update: data, create: { userId, ...data } });
 }
 
-/** « Retiens que… » : ajoute une note (la plus ancienne part au-delà de 20). */
+/** « Retiens que… » : ajoute une note (la plus ancienne part au-delà de 20). Rien si elle est vide ou sensible. */
 export async function ajouterNote(userId: string, texte: unknown): Promise<Note | null> {
   const t = nettoyerNote(texte);
-  if (!t) return null;
-  const note = { texte: t, date: new Date().toISOString() };
+  if (!t || donneeSensible(t)) return null;
+  const note: Note = { texte: t, date: new Date().toISOString(), origine: 'eleve' };
   await ecrireNotes(userId, [...(await lireNotes(userId)), note]);
   return note;
 }
 
-/** « Oublie ça » : retire la dernière note. Renvoie la note oubliée, ou null s'il n'y en avait pas. */
+/**
+ * Remarque de Socrate (sortie brute du modèle) : gardée si elle est utile, non sensible et pas déjà notée.
+ * Renvoie la remarque enregistrée, ou null.
+ */
+export async function ajouterRemarque(userId: string, sortie: unknown): Promise<Note | null> {
+  const t = lireRemarque(sortie);
+  if (!t) return null;
+  const notes = await lireNotes(userId);
+  if (notes.some((n) => pareil(n.texte, t))) return null;
+  const note: Note = { texte: t, date: new Date().toISOString(), origine: 'socrate' };
+  await ecrireNotes(userId, [...notes, note]);
+  return note;
+}
+
+/** « Oubliez ça » : retire la dernière note DICTÉE par l'élève (une remarque de Socrate écrite entre-temps reste). */
 export async function oublierDerniere(userId: string): Promise<Note | null> {
   const notes = await lireNotes(userId);
-  const derniere = notes.pop() ?? null;
-  if (derniere) await ecrireNotes(userId, notes);
+  const i = notes.map((n) => n.origine).lastIndexOf('eleve');
+  if (i < 0) return null;
+  const [derniere] = notes.splice(i, 1);
+  await ecrireNotes(userId, notes);
   return derniere;
 }
 
-/** « Oublie tout » (après confirmation) : vide les notes. Les quiz et la progression ne sont pas touchés. */
+/** Page « Mon carnet » : efface UNE note ou remarque, reconnue par sa date et son texte. Vrai si elle a été trouvée. */
+export async function supprimerNote(userId: string, date: unknown, texte: unknown): Promise<boolean> {
+  const notes = await lireNotes(userId);
+  const i = notes.findIndex((n) => n.date === String(date ?? '') && n.texte === String(texte ?? ''));
+  if (i < 0) return false;
+  notes.splice(i, 1);
+  await ecrireNotes(userId, notes);
+  return true;
+}
+
+/** Ce qui vient des résultats (progression, quiz) : lu à la source, il ne s'efface pas depuis le carnet. */
+export async function progressionCarnet(userId: string): Promise<string[]> {
+  const { lignes } = await lignesCarnet(userId);
+  return lignes.filter((l) => !l.startsWith("Notes de l'élève") && !l.startsWith('Socrate a remarqué'));
+}
+
+/** « Oubliez tout » (après confirmation) : vide les notes et les remarques. Les quiz et la progression ne sont pas touchés. */
 export async function oublierTout(userId: string): Promise<number> {
   const n = (await lireNotes(userId)).length;
   if (n) await ecrireNotes(userId, []);
@@ -127,11 +143,36 @@ export async function lignesCarnet(userId: string): Promise<{ lignes: string[]; 
     lignes.push(`L'essentiel de l'IA : ${iaReussies.size} semaine${iaReussies.size > 1 ? 's' : ''} réussie${iaReussies.size > 1 ? 's' : ''} sur ${semaines.length}.`);
   }
 
-  // Notes de l'élève : les plus récentes, dans la place qui reste (5 lignes au total).
+  // Notes de l'élève puis remarques de Socrate : les plus récentes, dans la place qui reste (5 lignes au total).
   const place = 5 - lignes.length;
-  const recentes = notes.slice(-Math.max(1, Math.min(2, place)));
+  const recentes = notes.filter((n) => n.origine === 'eleve').slice(-Math.max(1, Math.min(2, place)));
   if (recentes.length) lignes.push(`Notes de l'élève : ${recentes.map((n) => `« ${n.texte} »`).join(' ; ')}.`);
+  const remarques = notes.filter((n) => n.origine === 'socrate').slice(-2);
+  if (remarques.length && lignes.length < 5) lignes.push(`Socrate a remarqué : ${remarques.map((n) => n.texte.replace(/[.\s]+$/, '')).join(' ; ')}.`);
   return { lignes: lignes.slice(0, 5), notes };
+}
+
+// Retour de l'élève : sa première conversation de la journée. Un compteur par élève et par jour (table Compteur),
+// pour que chaque élève ait son rappel, même sur un ordinateur d'école partagé.
+const cleRetour = (userId: string) => `carnet-retour:${userId}:${new Date().toISOString().slice(0, 10)}`;
+
+/** Vrai si Socrate n'a pas encore fait son rappel aujourd'hui. Base en panne : faux (pas de rappel à chaque question). */
+export async function retourDuJour(userId: string): Promise<boolean> {
+  try {
+    return (await prisma.compteur.findUnique({ where: { cle: cleRetour(userId) } })) === null;
+  } catch {
+    return false;
+  }
+}
+
+/** Note que le rappel du jour a été fait. */
+export async function noterRetour(userId: string): Promise<void> {
+  const cle = cleRetour(userId);
+  try {
+    await prisma.compteur.upsert({
+      where: { cle }, create: { cle, nombre: 1, expireLe: new Date(Date.now() + 2 * 24 * 3600_000) }, update: { nombre: { increment: 1 } },
+    });
+  } catch {}
 }
 
 /** Bloc ajouté à la consigne de Socrate (vide si le carnet ne contient rien). */
@@ -144,9 +185,12 @@ export async function resumeCarnet(userId: string | undefined | null): Promise<s
 /** « Qu'est-ce que tu sais de moi ? » : phrase à dire à voix haute. */
 export async function phraseCarnet(userId: string): Promise<string> {
   const { lignes, notes } = await lignesCarnet(userId);
-  const sansNotes = lignes.filter((l) => !l.startsWith("Notes de l'élève"));
+  const sansNotes = lignes.filter((l) => !l.startsWith("Notes de l'élève") && !l.startsWith('Socrate a remarqué'));
   const morceaux = [...sansNotes];
-  if (notes.length) morceaux.push(`Vous m'avez demandé de retenir : ${notes.slice(-5).map((n) => n.texte).join(' ; ')}.`);
+  const dictees = notes.filter((n) => n.origine === 'eleve');
+  const remarques = notes.filter((n) => n.origine === 'socrate');
+  if (dictees.length) morceaux.push(`Vous m'avez demandé de retenir : ${dictees.slice(-5).map((n) => n.texte).join(' ; ')}.`);
+  if (remarques.length) morceaux.push(`J'ai aussi remarqué : ${remarques.slice(-3).map((n) => n.texte.replace(/[.\s]+$/, '')).join(' ; ')}.`);
   if (!morceaux.length) return "Je ne sais encore presque rien de vous. Dites-moi « retenez que… » pour que je note quelque chose.";
   return `Voici ce que je sais de vous. ${morceaux.join(' ')} Vous pouvez me dire « oubliez ça » pour effacer votre dernière note.`;
 }
