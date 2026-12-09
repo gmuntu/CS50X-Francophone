@@ -49,7 +49,7 @@ describe('« SavoirIA démarre… » (service worker)', () => {
     const html = readFileSync('public/demarrage.html', 'utf8');
     expect(html).not.toMatch(/(src|href)="https?:\/\//);
     expect(html).toContain('SavoirIA démarre…');
-    expect(html).toMatch(/Cliquez sur l'icône <strong>SavoirIA<\/strong>/);
+    expect(html).toMatch(/Cliquez sur l'icône <strong>Démarrer SavoirIA<\/strong>/);
     expect(html).toMatch(/fetch\('\/manifest\.webmanifest', \{ cache: 'no-store' \}\)[\s\S]*location\.reload\(\)/);
   });
 });
@@ -73,5 +73,7 @@ describe('Icône en un clic', () => {
     expect(s).not.toMatch(/xdg-open "\$ADRESSE"/);
     expect(s).toMatch(/Exec=\/usr\/local\/bin\/savoiria-lanceur/);
     expect(s).toMatch(/Terminal=false/);
+    // Nom distinct de l'application installée « SavoirIA — CS50x en français », qu'elle ouvre.
+    expect(s).toMatch(/^Name=Démarrer SavoirIA$/m);
   });
 });
