@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { SANS_DEMO } from '@/lib/demo';
 import { exigerAdmin } from '@/lib/admin-garde';
 import { STATUTS_INSCRIPTION, titreFormation } from '@/lib/formations';
 import { changerInscription } from '@/lib/inscriptions';
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
     where: {
       ...(formation ? { formation } : {}),
       ...(statut && (STATUTS_INSCRIPTION as readonly string[]).includes(statut) ? { statut } : {}),
-      user: { role: 'STUDENT' },
+      user: { role: 'STUDENT', ...SANS_DEMO }, // pas l'élève de démo (Moseka)
     },
     orderBy: [{ statut: 'asc' }, { createdAt: 'desc' }],
     take: 500,
