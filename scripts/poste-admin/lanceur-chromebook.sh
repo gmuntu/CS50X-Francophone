@@ -3,14 +3,15 @@
 #  SavoirIA en un clic sur un Chromebook (Linux de ChromeOS).
 #
 #  ChromeOS ne démarre jamais Linux tout seul à l'ouverture de session (choix de sécurité de Google).
-#  Cette icône « SavoirIA », épinglée dans la barre du bas, fait tout en un clic :
+#  Cette icône « Démarrer SavoirIA », épinglée dans la barre du bas, fait tout en un clic :
 #    1. cliquer sur une application Linux démarre Linux, et le site (service savoiria-site) avec lui ;
 #    2. SavoirIA s'ouvre aussitôt dans le Chrome de ChromeOS. Tant que le site n'est pas prêt, la page
 #       « SavoirIA démarre… » (public/demarrage.html) patiente et l'ouvre toute seule.
 #
 #  Installer l'icône (une fois, dans le Terminal Linux) :
 #      bash scripts/poste-admin/lanceur-chromebook.sh installer
-#  Puis, dans le lanceur ChromeOS : clic droit sur « SavoirIA » > Épingler.
+#  Puis, dans le lanceur ChromeOS : clic droit sur « Démarrer SavoirIA » > Épingler.
+#  (Le nom la distingue de l'application installée « SavoirIA — CS50x en français », qu'elle ouvre.)
 # =====================================================================
 set -euo pipefail
 ADRESSE="http://localhost:3000/dashboard"
@@ -24,14 +25,14 @@ if [ "${1:-}" = "installer" ]; then
   cat > "$HOME/.local/share/applications/savoiria.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
-Name=SavoirIA
+Name=Démarrer SavoirIA
 Comment=Ouvrir SavoirIA et Socrate (démarre Linux et le site)
 Exec=/usr/local/bin/savoiria-lanceur
 Icon=savoiria
 Terminal=false
 Categories=Education;
 DESKTOP
-  echo "Icône « SavoirIA » installée. Dans le lanceur ChromeOS : clic droit sur SavoirIA > Épingler."
+  echo "Icône « Démarrer SavoirIA » installée. Dans le lanceur ChromeOS : clic droit sur Démarrer SavoirIA > Épingler."
   exit 0
 fi
 
