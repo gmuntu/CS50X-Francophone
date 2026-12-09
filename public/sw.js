@@ -11,7 +11,12 @@ const STATIC_VERSION = 'v4-logo-s'; // si on change : changer aussi STATIC_CACHE
 const STATIC = `savoiria-static-${STATIC_VERSION}`;
 const AUDIO = 'savoiria-audio'; // non versionné : on garde les podcasts téléchargés entre les mises à jour
 const OFFLINE_URL = '/hors-ligne';
-const PRECACHE = [OFFLINE_URL, '/icons/icon-192.png', '/icons/icon-512.png', '/icons/favicon-64.png', '/brand/logo-mark.webp', '/brand/logo-mark-light.webp', '/brand/cgg-live-fond.svg'];
+// Site servi par l'ordinateur lui-même (Chromebook ou ordinateur SavoirIA d'école) : s'il ne répond pas,
+// c'est qu'il démarre (Linux pas encore lancé, redémarrage après une mise à jour). On montre alors
+// « SavoirIA démarre… », qui recharge la page dès que le site répond, au lieu d'une ancienne copie.
+const DEMARRAGE_URL = '/demarrage.html';
+const SITE_LOCAL = ['localhost', '127.0.0.1'].includes(self.location.hostname);
+const PRECACHE = [OFFLINE_URL, DEMARRAGE_URL, '/icons/icon-192.png', '/icons/icon-512.png', '/icons/favicon-64.png', '/brand/logo-mark.webp', '/brand/logo-mark-light.webp', '/brand/cgg-live-fond.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(STATIC).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
@@ -38,7 +43,13 @@ async function nettoyerStatic() {
   for (let i = 0; i < trop; i++) await c.delete(cles[i]); // les plus anciens d'abord
 }
 
+async function demarrage() {
+  return (await caches.match(DEMARRAGE_URL)) || (await caches.match(OFFLINE_URL)) || Response.error();
+}
+
 async function navigate(req, url) {
+  // Site local : pas de copie ni de délai (un site qui démarre répond parfois lentement).
+  if (SITE_LOCAL) return fetch(req).catch(demarrage);
   const key = pageKey(req.url);
   const cached = await caches.match(key);
   const network = fetch(req).then((res) => {

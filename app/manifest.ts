@@ -9,7 +9,9 @@ export default function manifest(): MetadataRoute.Manifest {
     lang: 'fr',
     start_url: '/dashboard',
     scope: '/',
-    display: 'standalone',
+    // Plein écran seulement sur un ordinateur réglé pour (SAVOIRIA_PLEIN_ECRAN=1 dans son .env, lu au build) :
+    // le Chromebook de démonstration. Le site en ligne et les téléphones gardent leur barre d'état.
+    display: process.env.SAVOIRIA_PLEIN_ECRAN === '1' ? 'fullscreen' : 'standalone',
     orientation: 'any',
     background_color: '#0f172a',
     theme_color: '#0f172a',
