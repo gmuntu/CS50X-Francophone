@@ -6,6 +6,7 @@ import { Download, X, WifiOff, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { flushQueue, pendingCount, SYNC_EVENT } from '@/lib/sync-queue';
 import { verifierChangementEleve } from '@/lib/offline';
+import { estKiosque, retenirKiosque } from '@/lib/session-inactivite';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -43,6 +44,9 @@ export default function PwaRegister() {
     }
     const onPrompt = (e: Event) => {
       e.preventDefault();
+      // Chromebook en kiosque : SavoirIA y est déjà l'application unique, pas de proposition d'installation.
+      retenirKiosque(window.location.search);
+      if (estKiosque()) return;
       let dismissed = false;
       try { dismissed = localStorage.getItem(DISMISS_KEY) === '1'; } catch {}
       if (!dismissed) setInstallEvent(e as BeforeInstallPromptEvent);

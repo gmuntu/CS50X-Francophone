@@ -30,10 +30,14 @@ export function retenirKiosque(recherche: string): void {
   } catch {}
 }
 
+/** Chromebook en kiosque : réglé par l'adresse de démarrage (?kiosque=1), retenu par l'appareil. */
+export function estKiosque(): boolean {
+  try { return localStorage.getItem(CLE_KIOSQUE) === '1'; } catch { return false; }
+}
+
 /** Appareil partagé : ordinateur SavoirIA d'école ou Chromebook en kiosque. */
 export function appareilPartage(): boolean {
-  if (ORDINATEUR_LOCAL) return true;
-  try { return localStorage.getItem(CLE_KIOSQUE) === '1'; } catch { return false; }
+  return ORDINATEUR_LOCAL || estKiosque();
 }
 
 type Activite = { id: string; t: number };
