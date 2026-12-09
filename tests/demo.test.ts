@@ -56,13 +56,17 @@ describe('Moseka : élève fictif', () => {
   it('remise à zéro : tout effacé, puis semaines 0 à 3 faites, semaine 4 en cours, quiz mémoire raté, carnet rempli', async () => {
     const { email, motDePasse } = await reinitialiserDemo();
     expect(email).toBe(DEMO_EMAIL);
-    expect(motDePasse).toMatch(/^moseka-\d{6}$/);
+    expect(motDePasse).toMatch(/^moseka-[a-hj-km-np-z2-9]{10}$/);
     const ordre = base.appels.map(([n]) => n);
     expect(ordre.slice(0, 3)).toEqual(['quizAttempt.deleteMany', 'compteur.deleteMany', 'user.deleteMany']);
     expect(appel('compteur.deleteMany').where.cle.contains).toBe(DEMO_ID); // quotas et rappel du jour remis à zéro
     const u = appel('user.create').data;
     expect(u).toMatchObject({ id: DEMO_ID, email: DEMO_EMAIL, firstName: 'Moseka', role: 'STUDENT', status: 'ACTIVE' });
     expect(u.institutionId).toBeUndefined(); // jamais envoyé à un ordinateur d'école
+    // Compte fermé tout seul 48 h après : un mot de passe vu pendant la démo ne sert plus ensuite.
+    const reste = u.accessExpiresAt.getTime() - Date.now();
+    expect(reste).toBeGreaterThan(47.9 * 3600_000);
+    expect(reste).toBeLessThanOrEqual(48 * 3600_000);
     expect(await bcrypt.compare(motDePasse, u.password)).toBe(true);
     expect(appel('inscriptionFormation.create').data).toMatchObject({ formation: 'cs50x', statut: 'VALIDEE' });
     expect(appel('progress.createMany').data.map((p: any) => [p.lessonId, p.status])).toEqual([[0, 'COMPLETED'], [1, 'COMPLETED'], [2, 'COMPLETED'], [3, 'COMPLETED']]);
@@ -71,7 +75,7 @@ describe('Moseka : élève fictif', () => {
     expect(quiz.find((q: any) => q.quizId === 'quiz-4')).toMatchObject({ score: 4, total: 10, passed: false });
     expect(appel('carnetEleve.create').data.notes).toHaveLength(4);
     // Un nouveau mot de passe à chaque fois
-    expect((await reinitialiserDemo()).motDePasse).not.toBe(undefined);
+    expect((await reinitialiserDemo()).motDePasse).not.toBe(motDePasse);
   });
 
   it('réservé aux administrateurs', async () => {
@@ -81,7 +85,7 @@ describe('Moseka : élève fictif', () => {
     expect((await GET()).status).toBe(403);
     session.valeur = { user: { id: 'admin-1' } };
     expect((await POST()).status).toBe(200);
-    expect(await (await GET()).json()).toMatchObject({ existe: false });
+    expect(await (await GET()).json()).toMatchObject({ existe: false, ouvert: false });
   });
 
   it('jamais compté ni listé avec les vrais élèves', () => {

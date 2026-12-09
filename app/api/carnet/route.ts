@@ -5,8 +5,13 @@ import { ajouterNote, ajouterRemarque, donneeSensible, lireNotes, noterRetour, p
 import { lireJsonBorne } from '@/lib/tuteur-consigne';
 import { preparerRemarque, remarquerSurServeur, REMARQUES_PAR_JOUR } from '@/lib/carnet-remarque';
 import { depasse } from '@/lib/quota';
+import { accesFormation } from '@/lib/acces-formation';
 
 const LOCAL = () => process.env.SAVOIRIA_LOCAL === '1';
+
+/** Remarques de Socrate (appel au modèle) : seulement pour un élève inscrit à une formation, comme le tuteur. */
+const inscrit = async (userId: string) =>
+  (await accesFormation(userId, 'cs50x')) === 'ok' || (await accesFormation(userId, 'ia-essentiels')) === 'ok';
 
 /**
  * Carnet de Socrate de l'élève connecté (le sien seulement, jamais celui d'un autre).
@@ -64,6 +69,7 @@ export async function POST(request: Request) {
       return Response.json({ ok: true });
     }
     case 'remarquer': {
+      if (!(await inscrit(userId))) return Response.json({ remarque: null });
       const p = await preparerRemarque(userId, corps.messages);
       if (!p) return Response.json({ remarque: null });
       // Gemma chargé dans Chrome (ordinateur d'école seulement) : Chrome écrit la remarque lui-même.
@@ -73,6 +79,7 @@ export async function POST(request: Request) {
     }
     case 'remarque_gemma': {
       if (!LOCAL()) return Response.json({ erreur: 'Action inconnue.' }, { status: 400 });
+      if (!(await inscrit(userId))) return Response.json({ remarque: null });
       if (await depasse(`carnet-remarque-gemma:${userId}:${new Date().toISOString().slice(0, 10)}`, REMARQUES_PAR_JOUR, 24 * 3600_000)) return Response.json({ remarque: null });
       const note = await ajouterRemarque(userId, corps.texte);
       return Response.json({ remarque: note?.texte ?? null });

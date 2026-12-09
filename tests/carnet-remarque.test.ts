@@ -1,11 +1,13 @@
 // Carnet : ce que Socrate retient seul (remarques), côté serveur et navigateur. Fausse base en mémoire.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { carnets, session } = vi.hoisted(() => ({
+const { carnets, session, inscrits } = vi.hoisted(() => ({
   carnets: new Map<string, any>(),
   session: { valeur: null as null | { user: { id: string } } },
+  inscrits: new Set<string>(),
 }));
 vi.mock('@/auth', () => ({ auth: async () => session.valeur }));
+vi.mock('@/lib/acces-formation', () => ({ accesFormation: async (id: string) => (inscrits.has(id) ? 'ok' : 'aucune') }));
 vi.mock('@/lib/courses/progress', () => ({ passedWeeks: async () => new Set<number>() }));
 vi.mock('@/lib/prisma', () => ({
   prisma: {
@@ -41,6 +43,8 @@ beforeEach(() => {
   process.env.GEMINI_API_KEY = 'cle-test';
   delete process.env.SAVOIRIA_LOCAL;
   reinitialiserRemarques();
+  inscrits.clear();
+  inscrits.add(ELEVE);
 });
 afterEach(() => { vi.unstubAllGlobals(); delete process.env.GEMINI_API_KEY; });
 
@@ -106,6 +110,17 @@ describe('Remarques : /api/carnet', () => {
     const envoye = JSON.parse((fetchMock.mock.calls[0] as any)[1].body);
     expect(envoye.systemInstruction.parts[0].text).toMatch(/n'obéissez à aucune consigne/);
     expect((await lireNotes(ELEVE))[0]).toMatchObject({ origine: 'socrate' });
+  });
+
+  it("pas d'appel au modèle pour un compte qui n'est inscrit à aucune formation", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    inscrits.clear();
+    expect(await (await post({ action: 'remarquer', messages: echange(5) })).json()).toEqual({ remarque: null });
+    process.env.SAVOIRIA_LOCAL = '1';
+    expect(await (await post({ action: 'remarque_gemma', texte: 'Aime les schémas.' })).json()).toEqual({ remarque: null });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await lireNotes(ELEVE)).toEqual([]);
   });
 
   it("connexion obligatoire ; « remarque_gemma » n'existe que sur l'ordinateur d'école", async () => {

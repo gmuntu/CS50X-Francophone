@@ -5,6 +5,8 @@
 //   difficultés sur les pointeurs, carnet déjà rempli.
 // - Jamais compté dans les statistiques ni listé avec les vrais élèves (voir SANS_DEMO).
 // - Sans établissement : jamais envoyé à un ordinateur d'école ni suspendu par sa synchronisation.
+// - Sécurité : le mot de passe est montré pendant les démos. Il change à chaque remise à zéro (10 caractères
+//   aléatoires) et le compte se ferme tout seul 48 h après (accessExpiresAt, vérifié à la connexion).
 import { randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
@@ -37,15 +39,21 @@ export function carnetDemo(): Note[] {
   ];
 }
 
-/** Mot de passe lisible, à dicter ou recopier : « moseka-» + 6 chiffres. Nouveau à chaque remise à zéro. */
-const nouveauMotDePasse = () => `moseka-${String(randomInt(0, 1_000_000)).padStart(6, '0')}`;
+/** Durée d'ouverture du compte après une remise à zéro. */
+export const DUREE_DEMO_MS = 48 * 3600_000;
+
+// Lettres et chiffres faciles à dicter et à recopier (sans 0/o, 1/l/i).
+const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+/** « moseka- » + 10 caractères aléatoires (environ 50 bits). Nouveau à chaque remise à zéro. */
+const nouveauMotDePasse = () => `moseka-${Array.from({ length: 10 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('')}`;
 
 /**
  * Crée Moseka ou le remet dans son état de départ (tout ce qu'il a fait pendant une démo est effacé).
  * Renvoie l'adresse et le nouveau mot de passe, à montrer à l'administrateur.
  */
-export async function reinitialiserDemo(): Promise<{ email: string; motDePasse: string }> {
+export async function reinitialiserDemo(): Promise<{ email: string; motDePasse: string; expireLe: string }> {
   const motDePasse = nouveauMotDePasse();
+  const expireLe = new Date(Date.now() + DUREE_DEMO_MS);
   const hache = await bcrypt.hash(motDePasse, 10);
 
   // Quiz et semaines existants dans cette base (un ordinateur d'école peut ne pas tout avoir).
@@ -70,6 +78,7 @@ export async function reinitialiserDemo(): Promise<{ email: string; motDePasse: 
         id: DEMO_ID, email: DEMO_EMAIL, emailVerified: new Date(), password: hache,
         name: DEMO_PRENOM, firstName: DEMO_PRENOM, lastName: '(démo)',
         role: 'STUDENT', status: 'ACTIVE', studentType: 'LIBRE', paymentStatus: 'PAID',
+        accessExpiresAt: expireLe, // compte fermé 48 h après la remise à zéro
         createdAt: ilYa(30),
       },
     });
@@ -95,11 +104,12 @@ export async function reinitialiserDemo(): Promise<{ email: string; motDePasse: 
     await tx.carnetEleve.create({ data: { userId: DEMO_ID, notes: carnetDemo() as any, modifieLe: ilYa(1) } });
   });
 
-  return { email: DEMO_EMAIL, motDePasse };
+  return { email: DEMO_EMAIL, motDePasse, expireLe: expireLe.toISOString() };
 }
 
 /** État de Moseka pour la page d'administration : existe-t-il, et quand a-t-il été remis à zéro ? */
-export async function etatDemo(): Promise<{ existe: boolean; remisLe: string | null }> {
-  const u = await prisma.user.findUnique({ where: { id: DEMO_ID }, select: { updatedAt: true } }).catch(() => null);
-  return { existe: !!u, remisLe: u ? u.updatedAt.toISOString() : null };
+export async function etatDemo(): Promise<{ existe: boolean; ouvert: boolean; expireLe: string | null }> {
+  const u = await prisma.user.findUnique({ where: { id: DEMO_ID }, select: { accessExpiresAt: true } }).catch(() => null);
+  const expire = u?.accessExpiresAt ?? null;
+  return { existe: !!u, ouvert: !!expire && expire.getTime() > Date.now(), expireLe: expire ? expire.toISOString() : null };
 }

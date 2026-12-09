@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from 'react';
 
-type Acces = { email: string; motDePasse: string };
+type Acces = { email: string; motDePasse: string; expireLe: string };
+
+const quand = (d: string) => new Date(d).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 export default function PanneauDemo() {
-  const [etat, setEtat] = useState<{ existe: boolean } | null>(null);
+  const [etat, setEtat] = useState<{ existe: boolean; ouvert?: boolean; expireLe?: string | null } | null>(null);
   const [acces, setAcces] = useState<Acces | null>(null);
   const [encours, setEncours] = useState(false);
   const [erreur, setErreur] = useState('');
@@ -21,7 +23,7 @@ export default function PanneauDemo() {
       const d = await r.json();
       if (!r.ok) throw new Error(d?.error || 'Erreur');
       setAcces(d);
-      setEtat({ existe: true });
+      setEtat({ existe: true, ouvert: true, expireLe: d.expireLe });
     } catch (e: any) {
       setErreur(e?.message || "La remise à zéro n'a pas pu se faire.");
     } finally {
@@ -44,6 +46,14 @@ export default function PanneauDemo() {
         </p>
       </div>
 
+      {etat?.existe && !acces && (
+        <p className="text-sm text-muted-foreground">
+          {etat.ouvert && etat.expireLe
+            ? `Le compte de Moseka est ouvert jusqu'au ${quand(etat.expireLe)}.`
+            : 'Le compte de Moseka est fermé : remettez-le à zéro avant la prochaine démo.'}
+        </p>
+      )}
+
       <button
         type="button" onClick={remettre} disabled={encours}
         className="w-full rounded-xl bg-primary px-4 py-3 font-bold text-primary-foreground disabled:opacity-60"
@@ -58,7 +68,9 @@ export default function PanneauDemo() {
           <p className="mt-2">Adresse : <code className="select-all font-mono">{acces.email}</code></p>
           <p>Mot de passe : <code className="select-all font-mono">{acces.motDePasse}</code></p>
           <p className="mt-3 text-muted-foreground">
-            Notez-le maintenant : il change à chaque remise à zéro et ne sera plus affiché. Conseil : ouvrez une fenêtre de
+            Le compte se fermera tout seul le {quand(acces.expireLe)} : quelqu&apos;un qui aurait vu ce mot de passe pendant la
+            démo ne pourra pas s&apos;en servir ensuite. Notez-le maintenant : il change à chaque remise à zéro et ne sera plus
+            affiché. Conseil : ouvrez une fenêtre de
             navigation privée pour vous connecter en Moseka, et gardez cette page ouverte ailleurs.
           </p>
         </div>
