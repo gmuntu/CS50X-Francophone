@@ -33,7 +33,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   secret: process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET,
   adapter: PrismaAdapter(prisma),
   trustHost: true,
-  session: { strategy: 'jwt' },
+  // Ordinateur SavoirIA d'école (appareil partagé) : le serveur refuse lui-même une session restée 20 minutes
+  // sans nouvelles, même si la page qui ferme la session après 15 minutes n'a pas tourné (onglet fermé).
+  // La page la prolonge toutes les 2 minutes tant que l'élève est actif (components/fermeture-auto.tsx) :
+  // 20 minutes laissent la marge pour cliquer « Je suis là » à la 14e minute. Ailleurs : 30 jours.
+  session: { strategy: 'jwt', maxAge: process.env.SAVOIRIA_LOCAL === '1' ? 20 * 60 : 30 * 24 * 60 * 60 },
   pages: {
     signIn: '/auth/login',
   },

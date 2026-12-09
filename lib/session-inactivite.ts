@@ -21,13 +21,12 @@ export function etatInactivite(derniere: number, maintenant: number): EtatInacti
 
 /**
  * Chromebook en kiosque : l'adresse de démarrage réglée dans la console Google Admin contient « ?kiosque=1 ».
- * L'appareil le retient (la page de connexion perd l'adresse d'origine) ; « ?kiosque=0 » l'oublie.
+ * L'appareil le retient (la page de connexion perd l'adresse d'origine), sans moyen de l'annuler depuis une
+ * adresse : un élève ne peut pas désactiver la protection pour profiter du compte d'un camarade parti.
  */
 export function retenirKiosque(recherche: string): void {
   try {
-    const v = new URLSearchParams(recherche).get('kiosque');
-    if (v === '1') localStorage.setItem(CLE_KIOSQUE, '1');
-    else if (v === '0') localStorage.removeItem(CLE_KIOSQUE);
+    if (new URLSearchParams(recherche).get('kiosque') === '1') localStorage.setItem(CLE_KIOSQUE, '1');
   } catch {}
 }
 
@@ -73,6 +72,24 @@ export function commencerSuivi(id: string, maintenant: number): boolean {
 
 export function arreterSuivi(): void {
   eleveActuel = null;
+}
+
+/** Délai entre deux prolongations de la session auprès du serveur, tant que l'élève est actif. */
+export const PROLONGATION_MS = 2 * 60 * 1000;
+
+/**
+ * Message d'un lecteur YouTube intégré : renvoie la position de la vidéo (elle n'avance que pendant la
+ * lecture), ou null si le message ne vient pas de YouTube ou n'en contient pas.
+ */
+export function positionYoutube(origine: string, donnees: unknown): number | null {
+  try {
+    const hote = new URL(origine).hostname;
+    const youtube = ['youtube.com', 'youtube-nocookie.com'].some((d) => hote === d || hote.endsWith(`.${d}`));
+    if (!youtube) return null;
+    const d = typeof donnees === 'string' ? JSON.parse(donnees) : donnees;
+    const t = (d as { info?: { currentTime?: unknown } } | null)?.info?.currentTime;
+    return typeof t === 'number' ? t : null;
+  } catch { return null; }
 }
 
 /** Un son joue (podcast, vidéo) ou Socrate parle : l'élève écoute, ce n'est pas de l'inactivité. */

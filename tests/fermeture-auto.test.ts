@@ -41,8 +41,9 @@ describe('quels appareils', () => {
     expect(m.appareilPartage()).toBe(true);
     m.retenirKiosque(''); // la page de connexion perd l'adresse : le réglage reste
     expect(m.appareilPartage()).toBe(true);
+    // Aucun moyen de désactiver la protection depuis une adresse (un élève ne peut pas la contourner).
     m.retenirKiosque('?kiosque=0');
-    expect(m.appareilPartage()).toBe(false);
+    expect(m.appareilPartage()).toBe(true);
   });
 });
 
@@ -80,14 +81,41 @@ describe('suivi d’un élève', () => {
   });
 });
 
+describe('vidéos YouTube', () => {
+  it('la position envoyée par le lecteur YouTube est lue ; les autres sites sont ignorés', async () => {
+    const { positionYoutube } = await charger();
+    const msg = JSON.stringify({ event: 'infoDelivery', info: { currentTime: 42.5 } });
+    expect(positionYoutube('https://www.youtube.com', msg)).toBe(42.5);
+    expect(positionYoutube('https://www.youtube-nocookie.com', { info: { currentTime: 3 } })).toBe(3);
+    expect(positionYoutube('https://youtube.com.pirate.example', msg)).toBeNull();
+    expect(positionYoutube('https://pirate-youtube.com', msg)).toBeNull();
+    expect(positionYoutube('https://www.youtube.com', 'pas du json')).toBeNull();
+    expect(positionYoutube('https://www.youtube.com', JSON.stringify({ info: { playerState: 1 } }))).toBeNull();
+  });
+});
+
+describe('côté serveur', () => {
+  it('ordinateur d’école : session refusée par le serveur après 20 min sans nouvelles ; ailleurs 30 jours', () => {
+    expect(readFileSync('auth.ts', 'utf8')).toMatch(/maxAge: process\.env\.SAVOIRIA_LOCAL === '1' \? 20 \* 60 : 30 \* 24 \* 60 \* 60/);
+  });
+  it('la page prolonge la session pendant l’activité (et toujours pour Moseka), au plus toutes les 2 minutes', async () => {
+    expect((await charger()).PROLONGATION_MS).toBe(2 * 60 * 1000);
+    const c = readFileSync('components/fermeture-auto.tsx', 'utf8');
+    expect(c).toMatch(/fetch\('\/api\/auth\/session', \{ cache: 'no-store' \}\)/);
+    expect(c).toMatch(/if \(estIdDemo\(id\)\) \{\s*const t = setInterval\(prolongerSession, PROLONGATION_MS\)/);
+    expect(c).toMatch(/a\.t > derniereProlongation && maintenant - derniereProlongation >= PROLONGATION_MS/);
+    // Lecteur vidéo léger : il envoie sa position, comme le lecteur bilingue.
+    expect(readFileSync('components/pwa/lite-video.tsx', 'utf8')).toMatch(/enablejsapi=1[\s\S]*event: 'listening'/);
+  });
+});
+
 describe('branchements', () => {
   it('fenêtre « Êtes-vous toujours là ? » (vouvoiement), puis déconnexion avec effacement des données', () => {
     const c = readFileSync('components/fermeture-auto.tsx', 'utf8');
     expect(c).toContain('Êtes-vous toujours là ?');
     expect(c).toContain('Je suis là');
     expect(c).toMatch(/await clearOfflineData\(\)[\s\S]*signOut\(\{ redirectTo: '\/' \}\)/);
-    // Moseka, élève fictif de démonstration : pas de fermeture pendant une présentation.
-    expect(c).toMatch(/if \(!id \|\| estIdDemo\(id\) \|\| !appareilPartage\(\)\) return;/);
+    expect(c).toMatch(/if \(!id \|\| !appareilPartage\(\)\) return;/);
     expect(readFileSync('components/providers.tsx', 'utf8')).toMatch(/<FermetureAuto \/>/);
   });
   it('parler avec Socrate compte comme une activité (Gemini Live et Socrate sur l’ordinateur)', () => {
