@@ -6,6 +6,7 @@ import { PrismaAdapter } from '@auth/prisma-adapter';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
 import { tropDEssais } from '@/lib/quota';
+import { estIdDemo } from '@/lib/demo-id';
 
 // Sur Vercel ou en production, supprimer toute valeur localhost de NEXTAUTH_URL
 // afin que Auth.js / NextAuth utilise dynamiquement l'en-tête Host réel
@@ -142,7 +143,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.verifie = Date.now();
       }
       // Toutes les 5 minutes : rôle et statut relus en base (suspension ou retrait de droits immédiats).
-      if (token.id && Date.now() - Number(token.verifie ?? 0) > 5 * 60_000) {
+      // Élève de démo (Moseka) : à chaque requête, pour qu'une session d'avant une remise à zéro (compte recréé
+      // avec un autre identifiant) se ferme aussitôt. Un seul compte concerné : pas de charge pour la base.
+      if (token.id && (estIdDemo(token.id) || Date.now() - Number(token.verifie ?? 0) > 5 * 60_000)) {
         try {
           const u = await prisma.user.findUnique({ where: { id: token.id as string }, select: { role: true, status: true } });
           if (!u || u.status === 'SUSPENDED') return null;
@@ -155,6 +158,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // L'administration a peut-être prolongé l'accès : on vérifie avant de fermer la session.
         try {
           const fresh = await prisma.user.findUnique({ where: { id: token.id as string }, select: { accessExpiresAt: true } });
+          if (!fresh) return null; // compte supprimé : la session se ferme (ce n'est pas « sans date de fin »)
           const exp = fresh?.accessExpiresAt ? new Date(fresh.accessExpiresAt).getTime() : null;
           if (exp === null || exp > Date.now()) token.accessExp = exp;
           else return null;

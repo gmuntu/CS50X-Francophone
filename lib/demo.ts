@@ -8,14 +8,16 @@
 // - Sécurité : le mot de passe est montré pendant les démos. Il change à chaque remise à zéro (10 caractères
 //   aléatoires) et le compte se ferme tout seul 48 h après (accessExpiresAt, vérifié à la connexion).
 //   Moseka reçoit aussi un NOUVEL identifiant à chaque remise à zéro : une session ouverte lors d'une démo
-//   précédente ne correspond plus à aucun compte, et le site la ferme (contrôle en base toutes les 5 minutes, auth.ts).
+//   précédente ne correspond plus à aucun compte, et le site la ferme à sa requête suivante (auth.ts relit le compte
+//   de Moseka à chaque requête, au lieu de toutes les 5 minutes pour les autres comptes).
 import { randomBytes, randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import type { Note } from '@/lib/carnet-texte';
 
-/** Début de l'identifiant de Moseka (la fin change à chaque remise à zéro). */
-export const DEMO_PREFIXE = 'eleve-demo-moseka';
+import { DEMO_PREFIXE, estIdDemo } from '@/lib/demo-id';
+
+export { DEMO_PREFIXE } from '@/lib/demo-id';
 const nouvelId = () => `${DEMO_PREFIXE}-${randomBytes(8).toString('hex')}`;
 export const DEMO_EMAIL = 'moseka.demo@demo.savoiria.invalid';
 export const DEMO_PRENOM = 'Moseka';
@@ -24,7 +26,7 @@ export const DEMO_PRENOM = 'Moseka';
 export const SANS_DEMO = { NOT: { email: DEMO_EMAIL } } as const;
 
 export const estDemo = (u: { id?: string | null; email?: string | null } | null | undefined) =>
-  !!u && (!!u.id?.startsWith(DEMO_PREFIXE) || u.email === DEMO_EMAIL);
+  !!u && (estIdDemo(u.id) || u.email === DEMO_EMAIL);
 
 /** Semaines CS50 terminées par Moseka (identifiants de config/course-modules.ts) et semaine en cours. */
 export const SEMAINES_FAITES = [0, 1, 2, 3];
