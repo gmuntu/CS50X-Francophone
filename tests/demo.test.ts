@@ -13,7 +13,10 @@ vi.mock('@/lib/prisma', () => {
   const tx = {
     quizAttempt: { deleteMany: note('quizAttempt.deleteMany'), createMany: note('quizAttempt.createMany') },
     compteur: { deleteMany: note('compteur.deleteMany') },
-    user: { deleteMany: note('user.deleteMany'), create: note('user.create') },
+    user: {
+      findMany: vi.fn(async (args: any) => { base.appels.push(['user.findMany', args]); return [{ id: 'eleve-demo-moseka-ancien' }]; }),
+      deleteMany: note('user.deleteMany'), create: note('user.create'),
+    },
     inscriptionFormation: { create: note('inscriptionFormation.create') },
     progress: { createMany: note('progress.createMany'), create: note('progress.create') },
     carnetEleve: { create: note('carnetEleve.create') },
@@ -29,7 +32,7 @@ vi.mock('@/lib/prisma', () => {
   };
 });
 
-import { carnetDemo, DEMO_EMAIL, DEMO_ID, estDemo, reinitialiserDemo, SANS_DEMO } from '@/lib/demo';
+import { carnetDemo, DEMO_EMAIL, DEMO_PREFIXE, estDemo, reinitialiserDemo, SANS_DEMO } from '@/lib/demo';
 import { donneeSensible, notesValides } from '@/lib/carnet-texte';
 import { GET, POST } from '@/app/api/admin/demo/route';
 
@@ -50,6 +53,7 @@ describe('Moseka : élève fictif', () => {
     expect(notes.map((n) => n.origine)).toEqual(['eleve', 'socrate', 'eleve', 'socrate']);
     expect(notes.some((n) => /pointeurs/.test(n.texte))).toBe(true);
     expect(estDemo({ email: DEMO_EMAIL })).toBe(true);
+    expect(estDemo({ id: 'eleve-demo-moseka-0123456789abcdef' })).toBe(true);
     expect(estDemo({ id: 'eleve-1', email: 'vrai@exemple.cd' })).toBe(false);
   });
 
@@ -58,10 +62,17 @@ describe('Moseka : élève fictif', () => {
     expect(email).toBe(DEMO_EMAIL);
     expect(motDePasse).toMatch(/^moseka-[a-hj-km-np-z2-9]{10}$/);
     const ordre = base.appels.map(([n]) => n);
-    expect(ordre.slice(0, 3)).toEqual(['quizAttempt.deleteMany', 'compteur.deleteMany', 'user.deleteMany']);
-    expect(appel('compteur.deleteMany').where.cle.contains).toBe(DEMO_ID); // quotas et rappel du jour remis à zéro
+    expect(ordre.slice(0, 4)).toEqual(['user.findMany', 'quizAttempt.deleteMany', 'compteur.deleteMany', 'user.deleteMany']);
+    // Seuls les anciens Moseka sont cherchés et effacés : par leur adresse « .invalid » ou leur identifiant de démo.
+    expect(appel('user.findMany').where).toEqual({ OR: [{ email: DEMO_EMAIL }, { id: { startsWith: DEMO_PREFIXE } }] });
+    expect(appel('user.deleteMany').where).toEqual({ id: { in: ['eleve-demo-moseka-ancien'] } });
+    expect(appel('compteur.deleteMany').where.cle.contains).toBe(DEMO_PREFIXE); // quotas et rappel du jour remis à zéro
     const u = appel('user.create').data;
-    expect(u).toMatchObject({ id: DEMO_ID, email: DEMO_EMAIL, firstName: 'Moseka', role: 'STUDENT', status: 'ACTIVE' });
+    // Nouvel identifiant à chaque fois : une session d'une démo précédente ne correspond plus à aucun compte.
+    expect(u.id).toMatch(/^eleve-demo-moseka-[0-9a-f]{16}$/);
+    expect(u.id).not.toBe('eleve-demo-moseka-ancien');
+    expect(appel('progress.create').data.userId).toBe(u.id);
+    expect(u).toMatchObject({ email: DEMO_EMAIL, firstName: 'Moseka', role: 'STUDENT', status: 'ACTIVE' });
     expect(u.institutionId).toBeUndefined(); // jamais envoyé à un ordinateur d'école
     // Compte fermé tout seul 48 h après : un mot de passe vu pendant la démo ne sert plus ensuite.
     const reste = u.accessExpiresAt.getTime() - Date.now();
@@ -76,6 +87,8 @@ describe('Moseka : élève fictif', () => {
     expect(appel('carnetEleve.create').data.notes).toHaveLength(4);
     // Un nouveau mot de passe à chaque fois
     expect((await reinitialiserDemo()).motDePasse).not.toBe(motDePasse);
+    const ids = base.appels.filter(([n]) => n === 'user.create').map(([, a]) => a.data.id);
+    expect(new Set(ids).size).toBe(2);
   });
 
   it('réservé aux administrateurs', async () => {

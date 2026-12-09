@@ -7,12 +7,16 @@
 // - Sans établissement : jamais envoyé à un ordinateur d'école ni suspendu par sa synchronisation.
 // - Sécurité : le mot de passe est montré pendant les démos. Il change à chaque remise à zéro (10 caractères
 //   aléatoires) et le compte se ferme tout seul 48 h après (accessExpiresAt, vérifié à la connexion).
-import { randomInt } from 'node:crypto';
+//   Moseka reçoit aussi un NOUVEL identifiant à chaque remise à zéro : une session ouverte lors d'une démo
+//   précédente ne correspond plus à aucun compte, et le site la ferme (contrôle en base toutes les 5 minutes, auth.ts).
+import { randomBytes, randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import type { Note } from '@/lib/carnet-texte';
 
-export const DEMO_ID = 'eleve-demo-moseka';
+/** Début de l'identifiant de Moseka (la fin change à chaque remise à zéro). */
+export const DEMO_PREFIXE = 'eleve-demo-moseka';
+const nouvelId = () => `${DEMO_PREFIXE}-${randomBytes(8).toString('hex')}`;
 export const DEMO_EMAIL = 'moseka.demo@demo.savoiria.invalid';
 export const DEMO_PRENOM = 'Moseka';
 
@@ -20,7 +24,7 @@ export const DEMO_PRENOM = 'Moseka';
 export const SANS_DEMO = { NOT: { email: DEMO_EMAIL } } as const;
 
 export const estDemo = (u: { id?: string | null; email?: string | null } | null | undefined) =>
-  !!u && (u.id === DEMO_ID || u.email === DEMO_EMAIL);
+  !!u && (!!u.id?.startsWith(DEMO_PREFIXE) || u.email === DEMO_EMAIL);
 
 /** Semaines CS50 terminées par Moseka (identifiants de config/course-modules.ts) et semaine en cours. */
 export const SEMAINES_FAITES = [0, 1, 2, 3];
@@ -66,16 +70,19 @@ export async function reinitialiserDemo(): Promise<{ email: string; motDePasse: 
   });
   const unQuiz = (lessonId: number) => quiz.find((q) => q.lessonId === lessonId);
 
+  const id = nouvelId();
   await prisma.$transaction(async (tx) => {
     // Tout effacer : quiz (non supprimés avec le compte), compteurs (quotas, rappel du jour), puis le compte
     // (inscriptions, progression, carnet, conversations… partent avec lui).
-    await tx.quizAttempt.deleteMany({ where: { userId: DEMO_ID } });
-    await tx.compteur.deleteMany({ where: { cle: { contains: DEMO_ID } } });
-    await tx.user.deleteMany({ where: { OR: [{ id: DEMO_ID }, { email: DEMO_EMAIL }] } });
+    // Anciens Moseka : par leur adresse ou le début de leur identifiant (jamais un vrai compte).
+    const anciens = (await tx.user.findMany({ where: { OR: [{ email: DEMO_EMAIL }, { id: { startsWith: DEMO_PREFIXE } }] }, select: { id: true } })).map((u) => u.id);
+    if (anciens.length) await tx.quizAttempt.deleteMany({ where: { userId: { in: anciens } } });
+    await tx.compteur.deleteMany({ where: { cle: { contains: DEMO_PREFIXE } } });
+    if (anciens.length) await tx.user.deleteMany({ where: { id: { in: anciens } } });
 
     await tx.user.create({
       data: {
-        id: DEMO_ID, email: DEMO_EMAIL, emailVerified: new Date(), password: hache,
+        id, email: DEMO_EMAIL, emailVerified: new Date(), password: hache,
         name: DEMO_PRENOM, firstName: DEMO_PRENOM, lastName: '(démo)',
         role: 'STUDENT', status: 'ACTIVE', studentType: 'LIBRE', paymentStatus: 'PAID',
         accessExpiresAt: expireLe, // compte fermé 48 h après la remise à zéro
@@ -83,25 +90,25 @@ export async function reinitialiserDemo(): Promise<{ email: string; motDePasse: 
       },
     });
     await tx.inscriptionFormation.create({
-      data: { userId: DEMO_ID, formation: 'cs50x', statut: 'VALIDEE', studentType: 'LIBRE', paymentStatus: 'PAID', valideeLe: ilYa(30) },
+      data: { userId: id, formation: 'cs50x', statut: 'VALIDEE', studentType: 'LIBRE', paymentStatus: 'PAID', valideeLe: ilYa(30) },
     });
     const faites = SEMAINES_FAITES.filter((id) => existe.has(id));
     if (faites.length) {
       await tx.progress.createMany({
-        data: faites.map((lessonId, i) => ({ userId: DEMO_ID, lessonId, status: 'COMPLETED' as const, score: 80, completedAt: ilYa(25 - i * 6) })),
+        data: faites.map((lessonId, i) => ({ userId: id, lessonId, status: 'COMPLETED' as const, score: 80, completedAt: ilYa(25 - i * 6) })),
       });
     }
     if (existe.has(SEMAINE_EN_COURS)) {
-      await tx.progress.create({ data: { userId: DEMO_ID, lessonId: SEMAINE_EN_COURS, status: 'IN_PROGRESS' } });
+      await tx.progress.create({ data: { userId: id, lessonId: SEMAINE_EN_COURS, status: 'IN_PROGRESS' } });
     }
     // Quiz : réussis pour les semaines faites ; 4 sur 10 sur la mémoire (« quiz difficile » dans le carnet).
     const essais = [
       ...faites.flatMap((id, i) => { const q = unQuiz(id); return q ? [{ quizId: q.id, score: 8, total: 10, passed: true, createdAt: ilYa(24 - i * 6) }] : []; }),
       ...(() => { const q = unQuiz(SEMAINE_EN_COURS); return q ? [{ quizId: q.id, score: 4, total: 10, passed: false, createdAt: ilYa(1) }] : []; })(),
     ];
-    if (essais.length) await tx.quizAttempt.createMany({ data: essais.map((e) => ({ ...e, userId: DEMO_ID, answers: {} })) });
+    if (essais.length) await tx.quizAttempt.createMany({ data: essais.map((e) => ({ ...e, userId: id, answers: {} })) });
 
-    await tx.carnetEleve.create({ data: { userId: DEMO_ID, notes: carnetDemo() as any, modifieLe: ilYa(1) } });
+    await tx.carnetEleve.create({ data: { userId: id, notes: carnetDemo() as any, modifieLe: ilYa(1) } });
   });
 
   return { email: DEMO_EMAIL, motDePasse, expireLe: expireLe.toISOString() };
@@ -109,7 +116,7 @@ export async function reinitialiserDemo(): Promise<{ email: string; motDePasse: 
 
 /** État de Moseka pour la page d'administration : existe-t-il, et quand a-t-il été remis à zéro ? */
 export async function etatDemo(): Promise<{ existe: boolean; ouvert: boolean; expireLe: string | null }> {
-  const u = await prisma.user.findUnique({ where: { id: DEMO_ID }, select: { accessExpiresAt: true } }).catch(() => null);
+  const u = await prisma.user.findUnique({ where: { email: DEMO_EMAIL }, select: { accessExpiresAt: true } }).catch(() => null);
   const expire = u?.accessExpiresAt ?? null;
   return { existe: !!u, ouvert: !!expire && expire.getTime() > Date.now(), expireLe: expire ? expire.toISOString() : null };
 }
