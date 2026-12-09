@@ -4,6 +4,7 @@ import { joindreTexte } from '@/lib/transcription';
 import { VOIX_LIVE, WS_URL_LIVE } from '@/lib/voix-live';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CONSIGNE_SOCRATE_VOCAL } from '@/lib/socrate-vocal';
+import { signalerActivite } from '@/lib/session-inactivite';
 
 /**
  * BÊTA — Conversation vocale en direct avec Gemini Live (WebSocket).
@@ -65,6 +66,13 @@ export function useGeminiLive(lessonContext: string, systemPrompt: string = SYST
   retenir?: () => boolean;
 } = {}) {
   const [status, setStatus] = useState<LiveStatus>('idle');
+  // Conversation en cours (l'élève parle sans toucher l'écran) : c'est une activité, la session reste ouverte.
+  useEffect(() => {
+    if (status !== 'connecting' && status !== 'listening' && status !== 'speaking') return;
+    signalerActivite();
+    const t = setInterval(() => signalerActivite(), 20000);
+    return () => clearInterval(t);
+  }, [status]);
   // Transcription écrite de la conversation (défense orale) : texte seulement, aucun audio conservé.
   const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
   const addLine = useCallback((who: TranscriptLine['who'], text: string, o: { commande?: boolean; nouvelle?: boolean } = {}) => {

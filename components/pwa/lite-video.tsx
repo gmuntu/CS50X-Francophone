@@ -9,7 +9,9 @@ export default function LiteVideo({ src, title }: { src: string; title?: string 
   if (on) {
     return (
       <iframe
-        src={src + (src.includes('?') ? '&' : '?') + 'autoplay=1'}
+        src={src + (src.includes('?') ? '&' : '?') + 'autoplay=1&enablejsapi=1'}
+        // Le lecteur envoie alors sa position : regarder une vidéo compte comme une activité (fermeture automatique).
+        onLoad={(e) => { try { e.currentTarget.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*'); } catch {} }}
         className="w-full h-full"
         allowFullScreen
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
