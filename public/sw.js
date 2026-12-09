@@ -16,8 +16,8 @@ const OFFLINE_URL = '/hors-ligne';
 // « SavoirIA démarre… », qui recharge la page dès que le site répond, au lieu d'une ancienne copie.
 // « ?v= » : à augmenter quand demarrage.html change. Le navigateur ne reprend la page gardée que si ce fichier
 // change ; il la retélécharge alors à l'installation (les leçons téléchargées ne bougent pas).
-// v=2 : icône renommée « Démarrer SavoirIA ».
-const DEMARRAGE_URL = '/demarrage.html?v=2';
+// v=2 : icône renommée « Démarrer SavoirIA ». v=3 : conseil affiché après 10 s, bien visible.
+const DEMARRAGE_URL = '/demarrage.html?v=3';
 const SITE_LOCAL = ['localhost', '127.0.0.1'].includes(self.location.hostname);
 const PRECACHE = [OFFLINE_URL, DEMARRAGE_URL, '/icons/icon-192.png', '/icons/icon-512.png', '/icons/favicon-64.png', '/brand/logo-mark.webp', '/brand/logo-mark-light.webp', '/brand/cgg-live-fond.svg'];
 
