@@ -5,7 +5,7 @@
 #  ChromeOS ne démarre jamais Linux tout seul à l'ouverture de session (choix de sécurité de Google).
 #  Cette icône « SavoirIA », épinglée dans la barre du bas, fait tout en un clic :
 #    1. cliquer sur une application Linux démarre Linux, et le site (service savoiria-site) avec lui ;
-#    2. SavoirIA s'ouvre aussitôt dans Chrome. Tant que le site n'est pas prêt, la page
+#    2. SavoirIA s'ouvre aussitôt dans le Chrome de ChromeOS. Tant que le site n'est pas prêt, la page
 #       « SavoirIA démarre… » (public/demarrage.html) patiente et l'ouvre toute seule.
 #
 #  Installer l'icône (une fois, dans le Terminal Linux) :
@@ -37,5 +37,7 @@ fi
 
 # Le site démarre avec Linux. S'il a été arrêté (rare), on le relance.
 systemctl is-active --quiet savoiria-site 2>/dev/null || sudo -n systemctl start savoiria-site 2>/dev/null || true
-# Ouvre SavoirIA dans Chrome (ChromeOS reçoit l'adresse de Linux).
-exec xdg-open "$ADRESSE"
+# Ouvre SavoirIA dans le Chrome de ChromeOS (en français, avec la puce graphique pour Gemma), jamais dans un
+# navigateur installé dans Linux : xdg-open prendrait le navigateur par défaut de Linux (Chromium, s'il est
+# installé). garcon-url-handler est fourni par ChromeOS pour transmettre une adresse à son Chrome.
+exec /usr/bin/garcon-url-handler "$ADRESSE"

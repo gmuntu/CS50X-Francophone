@@ -68,7 +68,9 @@ describe('Icône en un clic', () => {
   it('ouvre SavoirIA sur cet ordinateur ; s’installe sans rien d’autre que l’icône et le lanceur', () => {
     const s = readFileSync('scripts/poste-admin/lanceur-chromebook.sh', 'utf8');
     expect(s).toContain('ADRESSE="http://localhost:3000/dashboard"');
-    expect(s).toMatch(/exec xdg-open "\$ADRESSE"/);
+    // Le Chrome de ChromeOS (français, puce graphique pour Gemma), jamais le navigateur par défaut de Linux.
+    expect(s).toMatch(/exec \/usr\/bin\/garcon-url-handler "\$ADRESSE"/);
+    expect(s).not.toMatch(/xdg-open "\$ADRESSE"/);
     expect(s).toMatch(/Exec=\/usr\/local\/bin\/savoiria-lanceur/);
     expect(s).toMatch(/Terminal=false/);
   });
