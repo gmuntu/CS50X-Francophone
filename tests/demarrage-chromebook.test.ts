@@ -10,7 +10,7 @@ const SW = readFileSync('public/sw.js', 'utf8');
 async function naviguer(origine: string, { reseau, copie }: { reseau: 'ok' | 'panne'; copie?: string }) {
   const ecouteurs: Record<string, (e: any) => void> = {};
   const reserve = new Map<string, Response>([
-    ['/demarrage.html?v=2', new Response('PAGE DEMARRAGE')],
+    ['/demarrage.html?v=3', new Response('PAGE DEMARRAGE')],
     ['/hors-ligne', new Response('PAGE HORS LIGNE')],
   ]);
   if (copie) reserve.set(`${origine}/dashboard`, new Response(copie));
@@ -44,7 +44,7 @@ describe('« SavoirIA démarre… » (service worker)', () => {
     expect(SW).toMatch(/const PRECACHE = \[OFFLINE_URL, DEMARRAGE_URL,/);
     expect(SW).toMatch(/STATIC_VERSION = 'v4-logo-s'/);
     // Page modifiée (icône « Démarrer SavoirIA ») : version augmentée, pour que les navigateurs la reprennent.
-    expect(SW).toMatch(/const DEMARRAGE_URL = '\/demarrage\.html\?v=2';/);
+    expect(SW).toMatch(/const DEMARRAGE_URL = '\/demarrage\.html\?v=3';/);
   });
 
   it('la page : rien venu d’Internet, vouvoiement, recharge dès que le site répond', () => {
@@ -52,6 +52,9 @@ describe('« SavoirIA démarre… » (service worker)', () => {
     expect(html).not.toMatch(/(src|href)="https?:\/\//);
     expect(html).toContain('SavoirIA démarre…');
     expect(html).toMatch(/Cliquez sur l'icône <strong>Démarrer SavoirIA<\/strong>/);
+    // Au démarrage du Chromebook, Linux ne se lance pas seul : le conseil apparaît vite (10 s, pas 45).
+    expect(html).toMatch(/Date\.now\(\) - debut > 10000\)/);
+    expect(html).not.toMatch(/45000/);
     expect(html).toMatch(/fetch\('\/manifest\.webmanifest', \{ cache: 'no-store' \}\)[\s\S]*location\.reload\(\)/);
   });
 });

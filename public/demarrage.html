@@ -19,7 +19,12 @@
   .roue { width: 40px; height: 40px; border: 4px solid #334155; border-top-color: #38bdf8; border-radius: 50%; animation: tourne 1s linear infinite; }
   @keyframes tourne { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .roue { animation-duration: 3s; } }
-  #aide { display: none; color: #fbbf24; }
+  /* Conseil bien visible : au démarrage du Chromebook, c'est souvent le seul geste à faire. */
+  #aide { display: none; max-width: 32rem; padding: 1rem 1.25rem; border: 2px solid #fbbf24; border-radius: 0.75rem; background: #1e293b; color: #fde68a; font-size: 1.15rem; line-height: 1.5; }
+  #aide strong { color: #fbbf24; }
+  .fleche { display: block; margin-top: 0.5rem; font-size: 2rem; color: #fbbf24; animation: descend 1.2s ease-in-out infinite; }
+  @keyframes descend { 50% { transform: translateY(8px); } }
+  @media (prefers-reduced-motion: reduce) { .fleche { animation: none; } }
 </style>
 </head>
 <body>
@@ -28,7 +33,7 @@
   <h1>SavoirIA démarre…</h1>
   <div class="roue" role="status" aria-label="Chargement"></div>
   <p>Socrate se prépare. La page s'ouvrira toute seule dans quelques secondes.</p>
-  <p id="aide">C'est plus long que d'habitude. Cliquez sur l'icône <strong>Démarrer SavoirIA</strong> dans la barre du bas pour démarrer Linux, puis patientez.</p>
+  <div id="aide" role="alert">Cliquez sur l'icône <strong>Démarrer SavoirIA</strong> dans la barre du bas pour démarrer Linux, puis patientez : la page s'ouvrira toute seule.<span class="fleche" aria-hidden="true">↓</span></div>
 </main>
 <script>
   (function () {
@@ -38,7 +43,8 @@
       fetch('/manifest.webmanifest', { cache: 'no-store' })
         .then(function () { location.reload(); })
         .catch(function () {
-          if (Date.now() - debut > 45000) document.getElementById('aide').style.display = 'block';
+          // Après 10 s : Linux n'est sans doute pas démarré (ChromeOS ne le lance pas tout seul à la connexion).
+          if (Date.now() - debut > 10000) document.getElementById('aide').style.display = 'block';
           setTimeout(essayer, 2000);
         });
     }
