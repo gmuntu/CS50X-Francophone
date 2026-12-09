@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SavoirIA démarre…</title>
+<!--
+  Page affichée par le service worker (public/sw.js) quand SavoirIA tourne sur l'ordinateur lui-même
+  (localhost) mais ne répond pas encore : Linux démarre sur le Chromebook, ou le site redémarre après une
+  mise à jour. Elle vérifie toutes les 2 secondes si le site répond, puis recharge la page demandée.
+  Aucune ressource venue d'Internet : tout est dans cette page (et le logo, gardé par le service worker).
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #0f172a; color: #e2e8f0; font-family: system-ui, sans-serif; }
+  main { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.25rem; padding: 2rem; text-align: center; box-sizing: border-box; }
+  img { width: 96px; height: 96px; }
+  h1 { margin: 0; font-size: 1.75rem; }
+  p { margin: 0; max-width: 32rem; line-height: 1.5; color: #94a3b8; }
+  .roue { width: 40px; height: 40px; border: 4px solid #334155; border-top-color: #38bdf8; border-radius: 50%; animation: tourne 1s linear infinite; }
+  @keyframes tourne { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .roue { animation-duration: 3s; } }
+  #aide { display: none; color: #fbbf24; }
+</style>
+</head>
+<body>
+<main>
+  <img src="/brand/logo-mark.webp" alt="" onerror="this.remove()">
+  <h1>SavoirIA démarre…</h1>
+  <div class="roue" role="status" aria-label="Chargement"></div>
+  <p>Socrate se prépare. La page s'ouvrira toute seule dans quelques secondes.</p>
+  <p id="aide">C'est plus long que d'habitude. Cliquez sur l'icône <strong>SavoirIA</strong> dans la barre du bas pour démarrer Linux, puis patientez.</p>
+</main>
+<script>
+  (function () {
+    var debut = Date.now();
+    function essayer() {
+      // Toute réponse du site (même « non connecté ») veut dire qu'il est prêt.
+      fetch('/manifest.webmanifest', { cache: 'no-store' })
+        .then(function () { location.reload(); })
+        .catch(function () {
+          if (Date.now() - debut > 45000) document.getElementById('aide').style.display = 'block';
+          setTimeout(essayer, 2000);
+        });
+    }
+    setTimeout(essayer, 1000);
+  })();
+</script>
+</body>
+</html>
