@@ -14,7 +14,10 @@ const OFFLINE_URL = '/hors-ligne';
 // Site servi par l'ordinateur lui-même (Chromebook ou ordinateur SavoirIA d'école) : s'il ne répond pas,
 // c'est qu'il démarre (Linux pas encore lancé, redémarrage après une mise à jour). On montre alors
 // « SavoirIA démarre… », qui recharge la page dès que le site répond, au lieu d'une ancienne copie.
-const DEMARRAGE_URL = '/demarrage.html';
+// « ?v= » : à augmenter quand demarrage.html change. Le navigateur ne reprend la page gardée que si ce fichier
+// change ; il la retélécharge alors à l'installation (les leçons téléchargées ne bougent pas).
+// v=2 : icône renommée « Démarrer SavoirIA ».
+const DEMARRAGE_URL = '/demarrage.html?v=2';
 const SITE_LOCAL = ['localhost', '127.0.0.1'].includes(self.location.hostname);
 const PRECACHE = [OFFLINE_URL, DEMARRAGE_URL, '/icons/icon-192.png', '/icons/icon-512.png', '/icons/favicon-64.png', '/brand/logo-mark.webp', '/brand/logo-mark-light.webp', '/brand/cgg-live-fond.svg'];
 
