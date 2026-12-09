@@ -9,6 +9,7 @@ import { useGeminiLive } from '@/hooks/useGeminiLive';
 const BILINGUE = "(Réponds en français ; donne le terme anglais de CS50 entre parenthèses quand c'est utile, ex. « boucle (loop) » ; si l'élève demande l'anglais, explique en anglais puis reviens au français ; guide par des questions.) ";
 import { detecterMode, demanderSocrateLocal, demanderSocrateSite, prechaufferTuteur, ORDINATEUR_LOCAL, type ModeSocrate } from '@/lib/socrate-local';
 import { creerConversation, type Conversation, type EtatConversation } from '@/lib/conversation-locale';
+import { signalerActivite } from '@/lib/session-inactivite';
 import { lireMode, noterMoteur } from '@/lib/choix-moteur';
 import BadgeMoteur from '@/components/moteur-ia/badge-moteur';
 import { commandeGeminiLive } from '@/lib/commandes-navigateur';
@@ -217,7 +218,8 @@ function SocrateLocal({ mode, context, moduleId, onActive, bureau, liveEchoue }:
           surQuestion, surPhrase,
         );
       },
-      surEtat: setEtat,
+      // Parler avec Socrate compte comme une activité (fermeture automatique de session).
+      surEtat: (e) => { setEtat(e); signalerActivite(); },
       surQuestion: setQuestion,
       surReponse: setReponse,
       surEcoute: () => donnees.current.onActive?.(),
