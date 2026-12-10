@@ -21,19 +21,28 @@ export function etatInactivite(derniere: number, maintenant: number): EtatInacti
 
 /**
  * Chromebook en kiosque : l'adresse de démarrage réglée dans la console Google Admin contient « ?kiosque=1 ».
- * L'appareil le retient (la page de connexion perd l'adresse d'origine), sans moyen de l'annuler depuis une
- * adresse : un élève ne peut pas désactiver la protection pour profiter du compte d'un camarade parti.
+ * Le réglage est retenu par la FENÊTRE (sessionStorage), pas par l'appareil :
+ * - le kiosque rouvre cette adresse à chaque lancement, et la fenêtre garde le réglage même quand la page de
+ *   connexion perd l'adresse d'origine ;
+ * - un lien piégé « ?kiosque=1 » envoyé à un camarade ne dure que le temps de son onglet.
+ * Aucun moyen de l'annuler depuis une adresse : un élève ne peut pas désactiver la protection du kiosque.
  */
 export function retenirKiosque(recherche: string): void {
+  // Ancien réglage retenu par l'appareil (version précédente) : effacé, il ne doit plus durer.
+  try { localStorage.removeItem(CLE_KIOSQUE); } catch {}
   try {
-    if (new URLSearchParams(recherche).get('kiosque') === '1') localStorage.setItem(CLE_KIOSQUE, '1');
+    if (new URLSearchParams(recherche).get('kiosque') === '1') sessionStorage.setItem(CLE_KIOSQUE, '1');
   } catch {}
+}
+
+/** Chromebook en kiosque : réglé par l'adresse de démarrage (?kiosque=1), retenu par la fenêtre. */
+export function estKiosque(): boolean {
+  try { return sessionStorage.getItem(CLE_KIOSQUE) === '1'; } catch { return false; }
 }
 
 /** Appareil partagé : ordinateur SavoirIA d'école ou Chromebook en kiosque. */
 export function appareilPartage(): boolean {
-  if (ORDINATEUR_LOCAL) return true;
-  try { return localStorage.getItem(CLE_KIOSQUE) === '1'; } catch { return false; }
+  return ORDINATEUR_LOCAL || estKiosque();
 }
 
 type Activite = { id: string; t: number };
