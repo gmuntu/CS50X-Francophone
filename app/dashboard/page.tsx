@@ -5,9 +5,14 @@ import DashboardClient from './_components/dashboard-client';
 import { accesFormation } from '@/lib/acces-formation';
 import { FORMATIONS_OUVERTES } from '@/lib/formations';
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ [cle: string]: string | string[] | undefined }> }) {
   const session = await auth();
-  if (!session?.user?.id) redirect('/auth/login');
+  if (!session?.user?.id) {
+    // Chromebook en kiosque : il démarre sur /dashboard?kiosque=1 sans élève connecté. L'indication doit
+    // arriver jusqu'à la page de connexion, sinon le mode kiosque ne s'active jamais.
+    const { kiosque } = await searchParams;
+    redirect(kiosque === '1' ? '/auth/login?kiosque=1' : '/auth/login');
+  }
 
   let dbUser = null;
   try {

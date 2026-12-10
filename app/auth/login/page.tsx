@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { BrandMark, BrandName } from '@/components/brand-logo';
 import { ArrowLeft, BookOpen, Github, Loader2, Sparkles, AlertCircle } from 'lucide-react';
 import GoogleAuthModal from '@/components/google-auth-modal';
+import { estKiosque, retenirKiosque } from '@/lib/session-inactivite';
 
 function LoginForm() {
   const router = useRouter();
@@ -47,6 +48,10 @@ function LoginForm() {
 
   // Vérifier la disponibilité des clés OAuth réelles
   useEffect(() => {
+    // Chromebook en kiosque : seulement l'identifiant et le mot de passe SavoirIA. Les pages de Google ou de
+    // GitHub permettraient de sortir de SavoirIA, et un compte Google resterait ouvert pour l'élève suivant.
+    retenirKiosque(window.location.search);
+    if (estKiosque()) return;
     fetch('/api/auth/providers-status')
       .then((res) => res.json())
       .then((data) => setProvidersStatus(data))
