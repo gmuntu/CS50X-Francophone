@@ -24,8 +24,11 @@ describe('liens en kiosque', () => {
     expect(decisionLien('mailto:aide@exemple.org', SITE, false)).toBe('bloquer');
     expect(decisionLien('tel:+243000000000', SITE, false)).toBe('bloquer');
   });
-  it('lien de téléchargement (MP3 de Socrate, même stocké ailleurs) : laissé', () => {
-    expect(decisionLien('https://stockage.exemple.org/socrate.mp3', SITE, false, true)).toBe('laisser');
+  it('téléchargement : laissé s’il reste sur SavoirIA ; vers un autre site (ouvert au lieu d’être téléchargé), bloqué', () => {
+    expect(decisionLien('blob:https://www.savoiria.online/1234-abcd', SITE, false, true)).toBe('laisser');
+    expect(decisionLien('/hors-ligne-audio/semaine-2.mp3', SITE, false, true)).toBe('laisser');
+    expect(decisionLien('/hors-ligne-audio/semaine-2.mp3', SITE, true, true)).toBe('laisser');
+    expect(decisionLien('https://stockage.exemple.org/socrate.mp3', SITE, false, true)).toBe('bloquer');
     const c = readFileSync('components/kiosque-liens.tsx', 'utf8');
     expect(c).toMatch(/lien\.hasAttribute\('download'\)/);
   });

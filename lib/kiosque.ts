@@ -9,17 +9,20 @@ export type DecisionLien = 'laisser' | 'meme-fenetre' | 'bloquer';
  * - Page de SavoirIA prévue dans une nouvelle fenêtre (Conditions, attestation) : même fenêtre
  *   (le kiosque n'ouvre pas de nouvelle fenêtre).
  * - Autre site (WhatsApp, Harvard, liens dans les réponses de Socrate…), mailto:, tel: : bloqué.
- * - Lien de téléchargement (attribut download) : laissé, le fichier se télécharge sans quitter la page.
+ * - Lien de téléchargement (attribut download) : laissé s'il reste sur SavoirIA (fichier du site ou préparé
+ *   dans la page) ; vers un autre site, bloqué comme les autres liens.
  */
 export function decisionLien(
   href: string, origineSite: string, nouvelleFenetre: boolean, telechargement = false,
 ): DecisionLien {
-  // Téléchargement d'un fichier (MP3 de Socrate…) : on ne quitte pas SavoirIA.
-  if (telechargement) return 'laisser';
   let url: URL;
   try { url = new URL(href, origineSite); } catch { return 'laisser'; }
   if (url.protocol === 'javascript:') return 'laisser';
+  // Fichier préparé dans la page (paquet de la semaine) : téléchargé sans quitter SavoirIA. Un fichier d'un
+  // autre site, lui, serait ouvert au lieu d'être téléchargé (Chrome ignore alors « download ») : bloqué.
+  if (telechargement && (url.protocol === 'blob:' || url.protocol === 'data:')) return 'laisser';
   if (url.origin !== new URL(origineSite).origin) return 'bloquer';
+  if (telechargement) return 'laisser'; // fichier de SavoirIA : téléchargé sur place
   return nouvelleFenetre ? 'meme-fenetre' : 'laisser';
 }
 
