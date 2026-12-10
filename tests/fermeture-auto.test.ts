@@ -3,12 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 const MIN = 60 * 1000;
-const memoire = new Map<string, string>();
-vi.stubGlobal('localStorage', {
-  getItem: (k: string) => memoire.get(k) ?? null,
-  setItem: (k: string, v: string) => { memoire.set(k, String(v)); },
-  removeItem: (k: string) => { memoire.delete(k); },
+const faux = (m: Map<string, string>) => ({
+  getItem: (k: string) => m.get(k) ?? null,
+  setItem: (k: string, v: string) => { m.set(k, String(v)); },
+  removeItem: (k: string) => { m.delete(k); },
 });
+const memoire = new Map<string, string>(); // localStorage : l'appareil
+const fenetre = new Map<string, string>(); // sessionStorage : l'onglet
+vi.stubGlobal('localStorage', faux(memoire));
+vi.stubGlobal('sessionStorage', faux(fenetre));
 
 async function charger(local = false) {
   vi.resetModules();
@@ -16,7 +19,7 @@ async function charger(local = false) {
   return import('@/lib/session-inactivite');
 }
 
-beforeEach(() => { memoire.clear(); vi.useRealTimers(); });
+beforeEach(() => { memoire.clear(); fenetre.clear(); vi.useRealTimers(); });
 
 describe('délais', () => {
   it('actif avant 14 min, avertissement de 14 à 15 min, fermeture à 15 min', async () => {
@@ -32,7 +35,7 @@ describe('quels appareils', () => {
   it('ordinateur SavoirIA d’école : toujours', async () => {
     expect((await charger(true)).appareilPartage()).toBe(true);
   });
-  it('téléphone ou ordinateur personnel : jamais, sauf Chromebook réglé en kiosque (?kiosque=1, retenu)', async () => {
+  it('téléphone ou ordinateur personnel : jamais, sauf Chromebook réglé en kiosque (?kiosque=1, retenu par la fenêtre)', async () => {
     const m = await charger();
     expect(m.appareilPartage()).toBe(false);
     m.retenirKiosque('?foo=1');
@@ -44,6 +47,18 @@ describe('quels appareils', () => {
     // Aucun moyen de désactiver la protection depuis une adresse (un élève ne peut pas la contourner).
     m.retenirKiosque('?kiosque=0');
     expect(m.appareilPartage()).toBe(true);
+  });
+  it('lien piégé « ?kiosque=1 » : ne dure que le temps de l’onglet ; l’ancien réglage de l’appareil est effacé', async () => {
+    const m = await charger();
+    memoire.set('savoiria-kiosque', '1'); // reçu avec la version précédente
+    m.retenirKiosque('');
+    expect(memoire.has('savoiria-kiosque')).toBe(false);
+    expect(m.appareilPartage()).toBe(false);
+    m.retenirKiosque('?kiosque=1');
+    expect(m.appareilPartage()).toBe(true);
+    expect(memoire.has('savoiria-kiosque')).toBe(false); // rien de retenu par l'appareil
+    fenetre.clear(); // onglet fermé
+    expect(m.appareilPartage()).toBe(false);
   });
 });
 

@@ -24,6 +24,11 @@ describe('liens en kiosque', () => {
     expect(decisionLien('mailto:aide@exemple.org', SITE, false)).toBe('bloquer');
     expect(decisionLien('tel:+243000000000', SITE, false)).toBe('bloquer');
   });
+  it('lien de téléchargement (MP3 de Socrate, même stocké ailleurs) : laissé', () => {
+    expect(decisionLien('https://stockage.exemple.org/socrate.mp3', SITE, false, true)).toBe('laisser');
+    const c = readFileSync('components/kiosque-liens.tsx', 'utf8');
+    expect(c).toMatch(/lien\.hasAttribute\('download'\)/);
+  });
   it('message clair, avec vouvoiement', () => {
     expect(MESSAGE_LIEN_BLOQUE).toContain('Ce lien mène hors de SavoirIA');
   });
@@ -44,12 +49,16 @@ describe('branchements', () => {
 
 describe('estKiosque', () => {
   it('seulement sur un appareil réglé par ?kiosque=1 (l’ordinateur d’école n’est pas un kiosque)', async () => {
-    const memoire = new Map<string, string>();
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => memoire.get(k) ?? null,
-      setItem: (k: string, v: string) => { memoire.set(k, v); },
-      removeItem: (k: string) => { memoire.delete(k); },
-    });
+    const faux = () => {
+      const memoire = new Map<string, string>();
+      return {
+        getItem: (k: string) => memoire.get(k) ?? null,
+        setItem: (k: string, v: string) => { memoire.set(k, v); },
+        removeItem: (k: string) => { memoire.delete(k); },
+      };
+    };
+    vi.stubGlobal('localStorage', faux());
+    vi.stubGlobal('sessionStorage', faux());
     vi.resetModules();
     process.env.NEXT_PUBLIC_SAVOIRIA_LOCAL = '1';
     const m = await import('@/lib/session-inactivite');

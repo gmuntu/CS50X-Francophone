@@ -19,7 +19,7 @@ export default function KiosqueLiens() {
       const lien = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
       if (!lien) return;
       const nouvelleFenetre = lien.target === '_blank' || e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1;
-      const decision = decisionLien(lien.getAttribute('href') || '', window.location.href, nouvelleFenetre);
+      const decision = decisionLien(lien.getAttribute('href') || '', window.location.href, nouvelleFenetre, lien.hasAttribute('download'));
       if (decision === 'laisser') return;
       e.preventDefault();
       e.stopPropagation();
