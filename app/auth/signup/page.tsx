@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import GoogleAuthModal from '@/components/google-auth-modal';
+import { estKiosque, retenirKiosque } from '@/lib/session-inactivite';
 import { AGE_MINIMUM_ECOLE, AGE_MINIMUM_EN_LIGNE, erreurDateNaissance, erreurTelephone } from '@/lib/controle-inscription';
 import { FORMATION_PAR_DEFAUT, FORMATIONS_OUVERTES, formationOuverte, libellePrix } from '@/lib/formations';
 
@@ -118,6 +119,10 @@ export default function SignupPage() {
     setFormData((prev) => ({ ...prev, formation: id, studentType: bourses.includes(id) ? prev.studentType : 'LIBRE' }));
 
   useEffect(() => {
+    // Chromebook en kiosque : seulement l'identifiant et le mot de passe SavoirIA. Les pages de Google ou de
+    // GitHub permettraient de sortir de SavoirIA, et un compte Google resterait ouvert pour l'élève suivant.
+    retenirKiosque(window.location.search);
+    if (estKiosque()) return;
     fetch('/api/auth/providers-status')
       .then((res) => res.json())
       .then((data) => setProvidersStatus(data))

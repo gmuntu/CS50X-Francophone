@@ -50,6 +50,21 @@ describe('branchements', () => {
   });
 });
 
+describe('connexion en kiosque', () => {
+  it('démarrage sans élève connecté : l’indication kiosque arrive jusqu’à la page de connexion', () => {
+    const d = readFileSync('app/dashboard/page.tsx', 'utf8');
+    expect(d).toMatch(/redirect\(kiosque === '1' \? '\/auth\/login\?kiosque=1' : '\/auth\/login'\)/);
+  });
+  it('seulement identifiant et mot de passe : pas de bouton Google ni GitHub (connexion et inscription)', () => {
+    for (const f of ['app/auth/login/page.tsx', 'app/auth/signup/page.tsx']) {
+      const c = readFileSync(f, 'utf8');
+      expect(c).toMatch(/retenirKiosque\(window\.location\.search\);\s*if \(estKiosque\(\)\) return;\s*fetch\('\/api\/auth\/providers-status'\)/);
+      // Les boutons ne s'affichent que si le serveur a répondu qu'ils sont disponibles.
+      expect(c).toMatch(/providersStatus\.hasGoogleOAuth && \(/);
+    }
+  });
+});
+
 describe('estKiosque', () => {
   it('seulement sur un appareil réglé par ?kiosque=1 (l’ordinateur d’école n’est pas un kiosque)', async () => {
     const faux = () => {
