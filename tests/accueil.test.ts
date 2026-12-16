@@ -1,39 +1,68 @@
-// Animation d'accueil au lancement : une fois par session, jamais sur les pages publiques de vérification,
+// Animation d'accueil au lancement : seulement sur les appareils d'école (jamais pour un visiteur ni un robot
+// du site public), une fois par session, jamais sur les pages publiques de vérification,
 // salutation avec le prénom, hors ligne (aucun fichier externe), « Réduire les animations » respecté.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
-  ACCUEIL_DEPART, CLASSE_ACCUEIL, CLE_SESSION, SANS_ACCUEIL, SCRIPT_ACCUEIL, TEXTE_INDICE, indiceAccueil, salutation,
+  ACCUEIL_DEPART, CLASSE_ACCUEIL, CLE_KIOSQUE, CLE_SESSION, CLE_STATION, SANS_ACCUEIL, SCRIPT_ACCUEIL, scriptAccueil, TEXTE_INDICE, indiceAccueil, salutation,
   suiteAccueil, T, type EvenementAccueil,
 } from '@/lib/accueil/accueil';
 import { ETOILES_CGG } from '@/lib/accueil/cgg-etoiles';
 import { SAVOIRIA } from '@/lib/accueil/savoiria-traces';
 
 /** Exécute le script du <head> dans un faux navigateur : l'accueil est-il demandé ? */
-function lancer(chemin: string, dejaVu = false) {
+function lancer(chemin: string, o: { dejaVu?: boolean; local?: boolean; recherche?: string; fenetre?: Record<string, string> } = {}) {
   const classes = new Set<string>();
   const liens: string[] = [];
-  const fenetre = {
-    sessionStorage: { getItem: (k: string) => (dejaVu && k === CLE_SESSION ? '1' : null) },
-    location: { pathname: chemin },
-    document: {
-      documentElement: { classList: { add: (c: string) => classes.add(c) } },
-      createElement: () => ({}) as any,
-      head: { appendChild: (l: any) => liens.push(l.href) },
-    },
+  const memoire: Record<string, string> = { ...(o.fenetre ?? {}) };
+  if (o.dejaVu) memoire[CLE_SESSION] = '1';
+  const stockage = { getItem: (k: string) => memoire[k] ?? null, setItem: (k: string, v: string) => { memoire[k] = v; } };
+  const document = {
+    documentElement: { classList: { add: (c: string) => classes.add(c) } },
+    createElement: () => ({}) as any,
+    head: { appendChild: (l: any) => liens.push(l.href) },
   };
-  new Function('sessionStorage', 'location', 'document', SCRIPT_ACCUEIL)(fenetre.sessionStorage, fenetre.location, fenetre.document);
-  return { accueil: classes.has(CLASSE_ACCUEIL), liens };
+  new Function('sessionStorage', 'location', 'document', scriptAccueil(o.local ?? true))(
+    stockage, { pathname: chemin, search: o.recherche ?? '' }, document);
+  return { accueil: classes.has(CLASSE_ACCUEIL), liens, memoire };
 }
 
-describe('Quand l’accueil est montré', () => {
+describe('Où l’accueil est montré', () => {
+  it('site public : jamais pour un visiteur ni pour un robot (Google voit la page d’accueil)', () => {
+    for (const p of ['/', '/formations', '/auth/login', '/hors-ligne'])
+      expect(lancer(p, { local: false }).accueil, p).toBe(false);
+    expect(lancer('/', { local: false, recherche: '?station=0&kiosque=0' }).accueil).toBe(false);
+    // Le site public (construit sans SAVOIRIA_LOCAL) ne demande l'accueil à personne par défaut.
+    if (process.env.NEXT_PUBLIC_SAVOIRIA_LOCAL !== '1') expect(SCRIPT_ACCUEIL).toBe(scriptAccueil(false));
+  });
+  it('ordinateur SavoirIA hors ligne : oui', () => {
+    expect(lancer('/', { local: true }).accueil).toBe(true);
+  });
+  it('station d’école (« ?station=1 ») : oui, et retenu par la fenêtre après la connexion', () => {
+    const r = lancer('/', { local: false, recherche: '?station=1' });
+    expect(r.accueil).toBe(true);
+    expect(r.memoire[CLE_STATION]).toBe('1');
+    expect(lancer('/dashboard', { local: false, fenetre: { [CLE_STATION]: '1' } }).accueil).toBe(true);
+  });
+  it('Chromebook en kiosque (« ?kiosque=1 » ou réglage retenu) : oui', () => {
+    expect(lancer('/auth/login', { local: false, recherche: '?kiosque=1' }).accueil).toBe(true);
+    expect(lancer('/', { local: false, fenetre: { [CLE_KIOSQUE]: '1' } }).accueil).toBe(true);
+  });
+  it('les stations s’ouvrent bien avec « ?station=1 »', () => {
+    const poste = readFileSync('public/savoiria-poste.sh', 'utf8');
+    for (const l of poste.split('\n').filter((x) => /^Exec=|OPTIONS="--app/.test(x) && x.includes('$SITE'))) expect(l, l).toContain('?station=1');
+  });
+});
+
+describe('Quand l’accueil est montré (appareil d’école)', () => {
   it('au premier lancement de la session, sur les pages du site (et la page hors ligne)', () => {
     for (const p of ['/', '/formations', '/dashboard', '/hors-ligne', '/auth/login'])
       expect(lancer(p).accueil, p).toBe(true);
     expect(lancer('/').liens).toEqual(['/brand/cgg-live-fond.svg']); // fond préchargé
   });
   it('une seule fois par session', () => {
-    expect(lancer('/', true)).toEqual({ accueil: false, liens: [] });
+    const r = lancer('/', { dejaVu: true });
+    expect([r.accueil, r.liens]).toEqual([false, []]);
   });
   it('jamais sur la vérification publique d’un diplôme ni sur une attestation', () => {
     for (const p of ['/verifier', '/verifier/ABC123', '/attestation/42', '/api/x'])
@@ -41,7 +70,7 @@ describe('Quand l’accueil est montré', () => {
     expect(SANS_ACCUEIL.test('/verifications')).toBe(false);
   });
   it('sessionStorage indisponible : pas d’accueil, pas d’erreur', () => {
-    expect(() => new Function('sessionStorage', 'location', 'document', SCRIPT_ACCUEIL)(undefined, { pathname: '/' }, {})).not.toThrow();
+    expect(() => new Function('sessionStorage', 'location', 'document', scriptAccueil(true))(undefined, { pathname: '/' }, {})).not.toThrow();
   });
 });
 

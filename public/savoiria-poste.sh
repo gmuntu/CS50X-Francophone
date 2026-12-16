@@ -119,7 +119,7 @@ mkdir -p "$HOME_ET/cs50" "$HOME_ET/.config/autostart" "$HOME_ET/.local/share/app
 if [[ $KIOSQUE -eq 1 ]]; then
   OPTIONS="--kiosk --noerrdialogs --disable-infobars"
 else
-  OPTIONS="--app=$SITE --start-maximized"
+  OPTIONS="--app=$SITE/?station=1 --start-maximized"
 fi
 
 # Ouvre SavoirIA à chaque démarrage
@@ -127,7 +127,7 @@ cat > "$HOME_ET/.config/autostart/savoiria.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=SavoirIA
-Exec=$NAV $OPTIONS $SITE
+Exec=$NAV $OPTIONS $SITE/?station=1
 X-GNOME-Autostart-enabled=true
 EOF
 
@@ -137,7 +137,7 @@ cat > "$HOME_ET/.local/share/applications/savoiria.desktop" <<EOF
 Type=Application
 Name=SavoirIA
 Comment=Cours, Agora et Socrate
-Exec=$NAV --app=$SITE --start-maximized
+Exec=$NAV --app=$SITE/?station=1 --start-maximized
 Icon=applications-science
 Categories=Education;
 EOF

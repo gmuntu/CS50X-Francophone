@@ -1,4 +1,7 @@
 // Animation d'accueil au lancement de SavoirIA (CGG+ Live, puis le logo SavoirIA qui s'allume, puis la salutation).
+// SEULEMENT sur les appareils d'école : ordinateur SavoirIA hors ligne, station (savoiria-poste.sh, « ?station=1 »)
+// ou Chromebook en kiosque (« ?kiosque=1 »). Jamais sur le site public pour un visiteur ni pour un robot
+// (Google doit voir directement la page d'accueil et la description du produit).
 // Une fois par session du navigateur ; jamais sur les pages publiques de vérification ni les attestations.
 
 export const CLE_SESSION = 'savoiria-accueil-vu';
@@ -7,11 +10,24 @@ export const CLASSE_ACCUEIL = 'accueil';
 /** Pages où l'accueil n'est jamais montré (vérification publique d'un diplôme, attestation imprimable). */
 export const SANS_ACCUEIL = /^\/(verifier|attestation|api)(\/|$)/;
 
+/** Réglages d'appareil d'école retenus par la fenêtre (même clé que lib/session-inactivite.ts pour le kiosque). */
+export const CLE_KIOSQUE = 'savoiria-kiosque';
+export const CLE_STATION = 'savoiria-station';
+
 /**
  * Petit script lancé AVANT le premier affichage (dans <head>) : s'il faut montrer l'accueil, il pose la classe
  * « accueil » sur <html> (un voile sombre couvre la page, sans éclair de la page derrière) et précharge le fond.
+ * `local` : ordinateur SavoirIA hors ligne (réglé à la construction du site). Sinon, il faut une adresse de
+ * démarrage d'école (« ?station=1 », « ?kiosque=1 ») ou ce réglage déjà retenu par la fenêtre.
  */
-export const SCRIPT_ACCUEIL = `try{if(!sessionStorage.getItem(${JSON.stringify(CLE_SESSION)})&&!${SANS_ACCUEIL.toString()}.test(location.pathname)){document.documentElement.classList.add(${JSON.stringify(CLASSE_ACCUEIL)});var l=document.createElement('link');l.rel='preload';l.as='image';l.href='/brand/cgg-live-fond.svg';document.head.appendChild(l)}}catch(e){}`;
+export function scriptAccueil(local: boolean): string {
+  return `try{var q=new URLSearchParams(location.search||''),s=sessionStorage;`
+    + `if(q.get('station')==='1')s.setItem(${JSON.stringify(CLE_STATION)},'1');`
+    + `var ecole=${local ? 'true' : 'false'}||q.get('kiosque')==='1'||s.getItem(${JSON.stringify(CLE_STATION)})==='1'||s.getItem(${JSON.stringify(CLE_KIOSQUE)})==='1';`
+    + `if(ecole&&!s.getItem(${JSON.stringify(CLE_SESSION)})&&!${SANS_ACCUEIL.toString()}.test(location.pathname)){document.documentElement.classList.add(${JSON.stringify(CLASSE_ACCUEIL)});var l=document.createElement('link');l.rel='preload';l.as='image';l.href='/brand/cgg-live-fond.svg';document.head.appendChild(l)}}catch(e){}`;
+}
+
+export const SCRIPT_ACCUEIL = scriptAccueil(process.env.NEXT_PUBLIC_SAVOIRIA_LOCAL === '1');
 
 /** Salutation écrite et dite. Prénom = premier mot du nom du compte ; sans compte : salutation générale. */
 export function salutation(nom?: string | null): { ecrit: string; dit: string } {
